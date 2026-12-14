@@ -1,9 +1,16 @@
 """任务和 WebSocket 分开：任务在后台跑，页面断开也不停。
 每条事件带序号 seq，存内存 + Supabase，重连时按 last_seq 补发。"""
 import asyncio
+import logging
+import time
 import uuid
 
 from app import db
+
+logger = logging.getLogger(__name__)
+
+MAX_RUNS = 50  # 内存里最多保留多少个任务（run）
+RUN_TTL_SECONDS = 600  # 已结束的任务在内存里留多久；之后从内存清掉，重连时从数据库补发
 
 
 class Run:
@@ -12,17 +19,22 @@ class Run:
         self.prompt = prompt
         self.events: list[dict] = []  # 已发生的全部事件，按 seq 排好
         self.finished = False
+        self.finished_at: float | None = None
         self.listeners: set[asyncio.Queue] = set()  # 正在看这个任务的页面
 
     async def emit(self, event: dict) -> None:
         event = {**event, "seq": len(self.events) + 1}
         self.events.append(event)
-        await asyncio.to_thread(db.save_event, self.task_id, event["seq"], event)
+        try:
+            await asyncio.to_thread(db.save_event, self.task_id, event["seq"], event)
+        except Exception:  # 落库失败（例如 Supabase 挂了）不能让整个任务失败
+            logger.exception("save_event failed: task=%s seq=%s", self.task_id, event["seq"])
         for q in self.listeners:
             q.put_nowait(event)
 
     def close(self) -> None:
         self.finished = True
+        self.finished_at = time.monotonic()
         for q in self.listeners:
             q.put_nowait(None)  # None = 任务结束，不会再有新事件
 
@@ -30,9 +42,26 @@ class Run:
 RUNS: dict[str, Run] = {}  # 正在运行或刚跑完的任务（服务器重启后清空）
 
 
+def _prune() -> None:
+    """清掉过期的已完成任务；数量超上限时从最旧的开始丢（正在跑的不动）。"""
+    now = time.monotonic()
+    for task_id, run in list(RUNS.items()):
+        if run.finished and run.finished_at is not None and now - run.finished_at > RUN_TTL_SECONDS:
+            RUNS.pop(task_id, None)
+    if len(RUNS) <= MAX_RUNS:
+        return
+    # dict 按插入顺序遍历，最旧的在前面
+    for task_id in list(RUNS):
+        if len(RUNS) <= MAX_RUNS:
+            break
+        if RUNS[task_id].finished:
+            RUNS.pop(task_id, None)
+
+
 def start_run(prompt: str, client, agent) -> Run:
     run = Run(prompt)
     RUNS[run.task_id] = run
+    _prune()
     asyncio.create_task(_execute(run, client, agent))
     return run
 
@@ -47,13 +76,17 @@ async def _execute(run: Run, client, agent) -> None:
         status = "failed"
         await run.emit({"type": "error", "message": str(exc)})
     run.close()
-    await asyncio.to_thread(
-        db.save_task,
-        {
-            "id": run.task_id,
-            "prompt": run.prompt,
-            "status": status,
-            "steps": run.events,
-            **out,
-        },
-    )
+    _prune()
+    try:
+        await asyncio.to_thread(
+            db.save_task,
+            {
+                "id": run.task_id,
+                "prompt": run.prompt,
+                "status": status,
+                "steps": run.events,
+                **out,
+            },
+        )
+    except Exception:  # 存任务失败也不让异常从后台任务里漏出去
+        logger.exception("save_task failed: task=%s", run.task_id)
