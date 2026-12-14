@@ -68,7 +68,7 @@ def test_tasks_endpoint_validates_rows(monkeypatch):
         "steps": [],
         "created_at": "2026-01-01T00:00:00Z",
     }
-    monkeypatch.setattr(main.db, "list_tasks", lambda: [row])
+    monkeypatch.setattr(main.db, "list_tasks", lambda limit=20, offset=0: [row])
     with TestClient(main.app) as client:
         r = client.get("/tasks")
     assert r.status_code == 200
@@ -117,3 +117,11 @@ def test_reconnect_after_server_restart_reads_database(monkeypatch):
         ws.send_json({"task_id": "not-in-memory", "last_seq": 1})
         assert ws.receive_json()["seq"] == 2
         assert ws.receive_json()["type"] == "done"
+
+
+def test_tasks_query_params_are_validated(monkeypatch):
+    monkeypatch.setattr(main.db, "list_tasks", lambda limit=20, offset=0: [])
+    with TestClient(main.app) as client:
+        assert client.get("/tasks?limit=0").status_code == 422
+        assert client.get("/tasks?limit=500").status_code == 422
+        assert client.get("/tasks?limit=5&offset=1").status_code == 200

@@ -6,6 +6,7 @@
 GitHub Actions：手动触发 "Claude live smoke test" workflow（不会随 push 自动跑），
 那里 key 来自 Repository secret，由 workflow 以同名环境变量注入。
 """
+
 import asyncio
 import sys
 from pathlib import Path

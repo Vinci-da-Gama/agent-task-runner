@@ -2,11 +2,15 @@
 
 密钥从 app.config 拿（唯一来源：仓库根目录的 .env，CI 里是 secrets 注入的环境变量）。
 """
+
 from supabase import create_client
 
 from app import config
 
 _client = None
+
+# GET /tasks 只返回列表页要用的列；steps 不在这里（详情时才需要）
+TASK_COLUMNS = "id,prompt,status,result,input_tokens,output_tokens,created_at"
 
 
 def get_db():
@@ -25,11 +29,18 @@ def save_task(row: dict) -> None:
         db.table("tasks").insert(row).execute()
 
 
-def list_tasks(limit: int = 20) -> list[dict]:
+def list_tasks(limit: int = 20, offset: int = 0) -> list[dict]:
+    """列表页只需要这几个字段，不带 steps（那份 jsonb 可能很大）。"""
     db = get_db()
     if not db:
         return []
-    res = db.table("tasks").select("*").order("created_at", desc=True).limit(limit).execute()
+    res = (
+        db.table("tasks")
+        .select(TASK_COLUMNS)
+        .order("created_at", desc=True)
+        .range(offset, offset + limit - 1)  # range 两端都包含
+        .execute()
+    )
     return res.data
 
 

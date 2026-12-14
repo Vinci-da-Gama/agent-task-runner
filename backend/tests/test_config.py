@@ -1,4 +1,5 @@
 """保证所有密钥只有一个来源：仓库根目录的 .env（模板 .env.example）。"""
+
 from app import config
 
 

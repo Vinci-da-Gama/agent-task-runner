@@ -53,20 +53,22 @@ async def fetch_url(url: str) -> str:
         raise ValueError("url 必须以 http:// 或 https:// 开头")
     await asyncio.to_thread(_check_host, parsed)
 
-    async with httpx.AsyncClient(timeout=10, follow_redirects=True) as http:
-        async with http.stream("GET", url, headers={"User-Agent": "agent-task-runner/0.1"}) as resp:
-            resp.raise_for_status()
-            # 重定向后的目标也要检查
-            await asyncio.to_thread(_check_host, urlparse(str(resp.url)))
-            ctype = resp.headers.get("content-type", "").split(";")[0].strip().lower()
-            if ctype and ctype not in ALLOWED_CONTENT_TYPES:
-                raise ValueError(f"不支持的内容类型：{ctype}")
-            chunks: list[bytes] = []
-            size = 0
-            async for chunk in resp.aiter_bytes():
-                size += len(chunk)
-                if size > MAX_BYTES:
-                    break  # 截断，前面的正文已经够了
-                chunks.append(chunk)
-            body = b"".join(chunks).decode(resp.encoding or "utf-8", errors="replace")
+    async with (
+        httpx.AsyncClient(timeout=10, follow_redirects=True) as http,
+        http.stream("GET", url, headers={"User-Agent": "agent-task-runner/0.1"}) as resp,
+    ):
+        resp.raise_for_status()
+        # 重定向后的目标也要检查
+        await asyncio.to_thread(_check_host, urlparse(str(resp.url)))
+        ctype = resp.headers.get("content-type", "").split(";")[0].strip().lower()
+        if ctype and ctype not in ALLOWED_CONTENT_TYPES:
+            raise ValueError(f"不支持的内容类型：{ctype}")
+        chunks: list[bytes] = []
+        size = 0
+        async for chunk in resp.aiter_bytes():
+            size += len(chunk)
+            if size > MAX_BYTES:
+                break  # 截断，前面的正文已经够了
+            chunks.append(chunk)
+        body = b"".join(chunks).decode(resp.encoding or "utf-8", errors="replace")
     return html_to_text(body)

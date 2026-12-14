@@ -28,6 +28,9 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install -r requirements.txt
+      - run: ruff check .
+      - run: ruff format --check .
+      - run: mypy app
       - run: python -m pytest -q
 
   frontend:
@@ -41,6 +44,11 @@ jobs:
         with:
           node-version: lts/*
       - run: npm ci
+      - run: npm run format:check
+      - run: npm run typecheck
       - run: npm test
       - run: npm run lint
       - run: npm run build
+      # 依赖漏洞提醒：发现 high 级别问题会让这一步标黄，但不阻塞合并
+      - run: npm audit --audit-level=high
+        continue-on-error: true
