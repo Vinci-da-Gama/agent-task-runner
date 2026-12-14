@@ -1,14 +1,17 @@
-"""把任务存进 Supabase。没配置 Supabase 时自动跳过，方便本地先跑通。"""
-import os
+"""把任务存进 Supabase。没配置 Supabase 时自动跳过，方便本地先跑通。
 
+密钥从 app.config 拿（唯一来源：仓库根目录的 .env，CI 里是 secrets 注入的环境变量）。
+"""
 from supabase import create_client
+
+from app import config
 
 _client = None
 
 
 def get_db():
     global _client
-    url, key = os.getenv("SUPABASE_URL"), os.getenv("SUPABASE_SECRET_KEY")
+    url, key = config.supabase_url(), config.supabase_secret_key()
     if not url or not key:
         return None
     if _client is None:

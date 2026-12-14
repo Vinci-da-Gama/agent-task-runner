@@ -27,12 +27,18 @@ Next.js · TypeScript · Python · FastAPI · WebSockets · Claude API (`claude-
 
 ## Run locally
 
+All keys live in **one file at the repo root**: `.env` (template `.env.example`).
+The backend reads it through `backend/app/config.py`; the frontend's `next.config.ts` reads
+only the two non-secret values (`NEXT_PUBLIC_WS_URL`, `API_URL`). `.env` is git-ignored.
+
 ```bash
+# 0) keys: one file for everything (repo root)
+cp .env.example .env   # fill ANTHROPIC_API_KEY, SUPABASE_URL, SUPABASE_SECRET_KEY
+
 # backend
 cd backend
 python3 -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
-cp .env.example .env   # fill ANTHROPIC_API_KEY, SUPABASE_URL, SUPABASE_SECRET_KEY
 uvicorn app.main:app --reload --port 8000
 
 # frontend (new terminal)
@@ -41,16 +47,29 @@ npm install
 npm run dev            # http://localhost:3000
 ```
 
-Frontend env (`frontend/.env.local`):
-
-```
-NEXT_PUBLIC_WS_URL=ws://localhost:8000/ws
-API_URL=http://localhost:8000
-```
-
 Database schema: `supabase/schema.sql` (run it in the Supabase SQL editor).
 Without `SUPABASE_URL` / `SUPABASE_SECRET_KEY` the backend still runs; persistence is just skipped.
-Without `ANTHROPIC_API_KEY` the WebSocket will answer with an error event on the first task.
+Without `ANTHROPIC_API_KEY` the WebSocket answers with a clear error event on the first task
+(useful for demoing the UI without a key).
+
+## Secrets in CI
+
+The automated CI needs **no secrets at all** (tests use a fake Claude client). If you ever
+need the real Claude key in Actions, put it in **Repository secrets**
+(Settings → Secrets and variables → Actions → `ANTHROPIC_API_KEY`) — never in the repo.
+
+- `.github/workflows/ci.yml` has no secrets and `permissions: contents: read`.
+- `.github/workflows/claude-smoke.yml` is **manual only** (`workflow_dispatch`) and passes
+the secret to a single step via `env:`, which is how it reaches `config.anthropic_api_key()`
+(same variable name as in `.env`, so no code changes).
+- Never use `pull_request_target` with untrusted code, and never echo secrets in logs.
+
+## CI and branching
+
+- CI runs only on `push` to `main` (i.e. when a feature branch is merged) or on manual
+dispatch — feature-branch pushes do not trigger it.
+- `main` is protected: no deletions, no force pushes for regular contributors; repository
+admins can bypass (the owner can still force-push).
 
 ## Tests
 

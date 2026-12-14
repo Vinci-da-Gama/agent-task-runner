@@ -1,0 +1,33 @@
+"""保证所有密钥只有一个来源：仓库根目录的 .env（模板 .env.example）。"""
+from app import config
+
+
+def test_env_file_is_repo_root_dot_env():
+    assert config.ENV_FILE == config.REPO_ROOT / ".env"
+    # 不是 backend/.env 或 frontend/.env.local 这种分散的文件
+    assert config.ENV_FILE.parent == config.REPO_ROOT
+    assert (config.REPO_ROOT / "frontend").is_dir()
+    assert (config.REPO_ROOT / "backend").is_dir()
+
+
+def test_env_example_lists_every_key():
+    example = (config.REPO_ROOT / ".env.example").read_text(encoding="utf-8")
+    for name in (
+        "ANTHROPIC_API_KEY",
+        "SUPABASE_URL",
+        "SUPABASE_SECRET_KEY",
+        "NEXT_PUBLIC_WS_URL",
+        "API_URL",
+    ):
+        assert f"\n{name}=" in example, f".env.example 缺少 {name}"
+
+
+def test_old_scattered_env_files_are_gone():
+    assert not (config.REPO_ROOT / "backend" / ".env.example").exists()
+    assert not (config.REPO_ROOT / "frontend" / ".env.local").exists()
+
+
+def test_get_reads_from_process_env_when_present(monkeypatch):
+    # CI 里没有 .env 文件，靠 secrets 注入同名环境变量，所以这个必须能用
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "  sk-test-123  ")
+    assert config.anthropic_api_key() == "sk-test-123"
