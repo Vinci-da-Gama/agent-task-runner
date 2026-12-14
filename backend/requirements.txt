@@ -1,10 +1,10 @@
 fastapi>=0.168
 uvicorn[standard]>=0.56
 anthropic>=2.20
-supabase>=2.34
+supabase>=2.34.1
 httpx
 beautifulsoup4
 python-dotenv
 pytest
-ruff>=0.17
-mypy>=2.4
+ruff>=0.17.7
+mypy>=2.4.1
