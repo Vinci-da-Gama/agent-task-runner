@@ -3,13 +3,22 @@ import { applyEvent, estimateCostUSD, initialState } from "./progress";
 
 describe("applyEvent", () => {
   it("adds step messages to logs", () => {
-    const s = applyEvent(initialState, { type: "step", step: 1, message: "正在打开 https://a.com" });
+    const s = applyEvent(initialState, {
+      type: "step",
+      step: 1,
+      message: "正在打开 https://a.com",
+    });
     expect(s.status).toBe("running");
     expect(s.logs).toEqual(["正在打开 https://a.com"]);
   });
 
   it("sums tokens across steps", () => {
-    let s = applyEvent(initialState, { type: "tokens", step: 1, input_tokens: 100, output_tokens: 10 });
+    let s = applyEvent(initialState, {
+      type: "tokens",
+      step: 1,
+      input_tokens: 100,
+      output_tokens: 10,
+    });
     s = applyEvent(s, { type: "tokens", step: 2, input_tokens: 50, output_tokens: 5 });
     expect(s.inputTokens).toBe(150);
     expect(s.outputTokens).toBe(15);
