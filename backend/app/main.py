@@ -1,7 +1,9 @@
 import asyncio
+import contextlib
+from typing import Annotated
 
 import anthropic
-from fastapi import FastAPI, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, Query, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import ValidationError
 
@@ -23,7 +25,9 @@ def get_claude():
     # key 只从 app.config 拿（根目录 .env，CI 里是 secrets 注入的同名环境变量）
     key = config.anthropic_api_key()
     if not key:
-        raise RuntimeError("缺少 ANTHROPIC_API_KEY：请在仓库根目录的 .env 里填写（参考 .env.example）")
+        raise RuntimeError(
+            "缺少 ANTHROPIC_API_KEY：请在仓库根目录的 .env 里填写（参考 .env.example）"
+        )
     return anthropic.AsyncAnthropic(api_key=key)
 
 
@@ -33,8 +37,11 @@ def health():
 
 
 @app.get("/tasks", response_model=list[TaskOut])
-def tasks():
-    return db.list_tasks()
+def tasks(
+    limit: Annotated[int, Query(ge=1, le=100)] = 20,
+    offset: Annotated[int, Query(ge=0)] = 0,
+):
+    return db.list_tasks(limit=limit, offset=offset)
 
 
 @app.websocket("/ws")
@@ -102,7 +109,5 @@ async def ws_task(ws: WebSocket):
     except WebSocketDisconnect:
         pass  # 页面关了或刷新了：任务在后台继续跑，重连时补齐
     finally:
-        try:
+        with contextlib.suppress(RuntimeError):
             await ws.close()
-        except RuntimeError:
-            pass
