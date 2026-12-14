@@ -6,9 +6,14 @@ import logging
 import time
 import uuid
 
+from pydantic import TypeAdapter
+
 from app import db
+from app.models import AgentEvent
 
 logger = logging.getLogger(__name__)
+
+_EVENT_ADAPTER: TypeAdapter[AgentEvent] = TypeAdapter(AgentEvent)
 
 MAX_RUNS = 50  # 内存里最多保留多少个任务（run）
 RUN_TTL_SECONDS = 600  # 已结束的任务在内存里留多久；之后从内存清掉，重连时从数据库补发
@@ -24,7 +29,9 @@ class Run:
         self.listeners: set[asyncio.Queue] = set()  # 正在看这个任务的页面
 
     async def emit(self, event: dict) -> None:
-        event = {**event, "seq": len(self.events) + 1}
+        # pydantic 校验事件形状：写错了在这里就抛错，而不是把坏数据推给前端
+        validated = _EVENT_ADAPTER.validate_python(event).model_dump()
+        event = {**validated, "seq": len(self.events) + 1}
         self.events.append(event)
         try:
             await asyncio.to_thread(db.save_event, self.task_id, event["seq"], event)

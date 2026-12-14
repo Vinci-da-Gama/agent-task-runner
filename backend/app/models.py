@@ -37,3 +37,32 @@ class TaskOut(BaseModel):
     output_tokens: int = 0
     steps: list[dict] = Field(default_factory=list)
     created_at: str | None = None
+
+
+class StepEvent(BaseModel):
+    type: Literal["step"] = "step"
+    step: int
+    message: str
+
+
+class TokensEvent(BaseModel):
+    type: Literal["tokens"] = "tokens"
+    step: int
+    input_tokens: int
+    output_tokens: int
+
+
+class DoneEvent(BaseModel):
+    type: Literal["done"] = "done"
+    result: str
+    input_tokens: int
+    output_tokens: int
+
+
+class ErrorEvent(BaseModel):
+    type: Literal["error"] = "error"
+    message: str
+
+
+# 后端推给前端的事件（seq 由 runs.Run.emit 加上）；形状写错会立刻报错
+AgentEvent = StepEvent | TokensEvent | DoneEvent | ErrorEvent

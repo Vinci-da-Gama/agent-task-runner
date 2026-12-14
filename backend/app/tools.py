@@ -7,7 +7,7 @@ from urllib.parse import urlparse
 import httpx
 from bs4 import BeautifulSoup
 
-MAX_CHARS = 4000  # 只取前 4000 字，控制 token 用量
+MAX_CHARS = 2500  # 只取前 2500 字，控制 token 用量
 MAX_BYTES = 2_000_000  # 最多下载 2MB，防止巨型页面吃满内存
 ALLOWED_CONTENT_TYPES = ("text/html", "text/plain", "application/xhtml+xml")
 

@@ -1,103 +1,106 @@
-# Agent Task Runner
+# 🤖 Agent Task Runner
 
-A small practice project: give an AI agent a task like "summarise these URLs" and watch
-each step live in the browser, with token usage and cost per task.
+[![CI](https://github.com/Vinci-da-Gama/agent-task-runner/actions/workflows/ci.yml/badge.svg)](https://github.com/Vinci-da-Gama/agent-task-runner/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+
+Give an AI agent a task like “summarise these URLs” and watch every step live in the browser —
+with token usage and estimated cost per task.
 
 ![screenshot](docs/screenshot.png)
 
-> Screenshot is from a local run with a stubbed Claude client (no real API calls were made
-> to produce it), because the machine that built it had no API key configured.
+> 📸 Screenshot from a local run with a stubbed Claude client (no real API calls to produce it).
 
-## What it does
+## ✨ What it does
 
-- **Claude tool-use loop** (Python): Claude asks to call `fetch_url`, the backend runs it and
-  sends the result back, until the task is done. Max 6 steps; tool errors are returned to the
-  model instead of crashing.
-- **Live progress over WebSocket**: FastAPI pushes every step to the page.
-- **Refresh-safe progress**: tasks run in the background; every event has a sequence number and is saved to Supabase, so a refreshed or reconnected page sends `last_seq` and the server replays only the missed events.
-- **Token transparency**: input/output tokens per step and estimated USD cost.
-- **Supabase**: tasks, events and token usage stored in Postgres with Row Level Security on.
-- **Next.js 16**: client-rendered live page, server-rendered `/history` page.
-- **Accessibility (WCAG 2.2 AA basics)**: labelled input, full keyboard use, visible focus, live status announcements for screen readers, 24x24 px minimum targets, colour contrast checked in Lighthouse.
-- **Tests + CI**: pytest (with a fake Claude client, no API calls), Vitest and an axe-core accessibility check on GitHub Actions.
+- 🧠 **Claude tool-use loop** (Python): Claude asks for `fetch_url`, the backend runs it and sends the
+  text back — max 6 steps, tool errors go back to the model instead of crashing.
+- 🔌 **Live progress over WebSocket**: every step is pushed to the page as it happens.
+- ♻️ **Refresh-safe**: tasks run in the background; every event has a `seq` and is stored in Supabase,
+  so a refreshed page sends `task_id` + `last_seq` and only the missed events are replayed.
+- 💰 **Token transparency**: per-step input/output tokens and estimated USD cost on the page.
+- 🗄️ **Supabase Postgres** with Row Level Security on (`tasks`, `task_events`).
+- ♿ **WCAG 2.2 AA basics**: labelled input, full keyboard use, visible focus, `role="status"`
+  announcements, ≥24px targets; axe-core checks in CI.
+- ✅ **Tests + CI**: 36 pytest (fake Claude, no API calls), 13 Vitest incl. 3 axe accessibility
+  tests; ruff, mypy, tsc, eslint, prettier in GitHub Actions.
 
-## Tech stack
+## 🏗 How it works
 
-Next.js · TypeScript · Python · FastAPI · WebSockets · Claude API (`claude-opus-5-5`) · Supabase · pytest · Vitest · GitHub Actions
+```mermaid
+flowchart LR
+  U["👤 Browser<br/>Next.js :3000"] -- "WS /ws" --> B["⚙️ FastAPI :8000"]
+  B --> A["🧠 Claude tool-use loop<br/>max 6 steps"]
+  A -- "tool_use" --> T["🌐 fetch_url"]
+  T -- "tool_result" --> A
+  B --> R["📋 Run + seq events"]
+  R -- save --> DB[("🗄️ Supabase Postgres<br/>tasks · task_events · RLS")]
+  U -. "refresh → task_id + last_seq" .-> B
+```
 
-## Run locally
+## 🧰 Stack
 
-All keys live in **one file at the repo root**: `.env` (template `.env.example`).
-The backend reads it through `backend/app/config.py`; the frontend's `next.config.ts` reads
-only the two non-secret values (`NEXT_PUBLIC_WS_URL`, `API_URL`). `.env` is git-ignored.
+| 🧩 layer | 🔧 tech |
+|---|---|
+| 🎨 frontend | Next.js 16 (App Router) · TypeScript · Tailwind · Vitest · axe-core |
+| ⚙️ backend | Python 3.12 · FastAPI · WebSockets · pydantic · Anthropic SDK (`claude-opus-5-5`) |
+| 🗄️ data | Supabase Postgres (`tasks`, `task_events`) with RLS |
+| 🤖 automation | GitHub Actions (pytest · ruff · mypy · vitest · tsc · eslint · prettier) · Dependabot · pre-commit |
+
+## 🚀 Run locally
+
+All keys live in **one file at the repo root**: `.env` (template `.env.example`, git-ignored).
+The backend reads it through `backend/app/config.py`; the frontend reads only the two
+non-secret values (`NEXT_PUBLIC_WS_URL`, `API_URL`).
 
 ```bash
-# 0) keys: one file for everything (repo root)
-cp .env.example .env   # fill ANTHROPIC_API_KEY, SUPABASE_URL, SUPABASE_SECRET_KEY
+cp .env.example .env    # fill ANTHROPIC_API_KEY, SUPABASE_URL, SUPABASE_SECRET_KEY
 
-# backend
-cd backend
-python3 -m venv .venv && source .venv/bin/activate
+cd backend && python3 -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
 uvicorn app.main:app --reload --port 8000
 
-# frontend (new terminal)
-cd frontend
-npm install
-npm run dev            # http://localhost:3000
+cd frontend && npm install && npm run dev    # http://localhost:3000
 ```
 
 Database schema: `supabase/schema.sql` (run it in the Supabase SQL editor).
-Without `SUPABASE_URL` / `SUPABASE_SECRET_KEY` the backend still runs; persistence is just skipped.
-Without `ANTHROPIC_API_KEY` the WebSocket answers with a clear error event on the first task
-(useful for demoing the UI without a key).
+Without Supabase the backend still runs (persistence skipped); without `ANTHROPIC_API_KEY`
+the page shows a clear error instead of hanging.
 
-## Secrets in CI
+## 🔐 Secrets in CI
 
-The automated CI needs **no secrets at all** (tests use a fake Claude client). If you ever
-need the real Claude key in Actions, put it in **Repository secrets**
-(Settings → Secrets and variables → Actions → `ANTHROPIC_API_KEY`) — never in the repo.
+- The default CI (`ci.yml`) needs **no secrets** — tests use a fake Claude client.
+- Real key in Actions? Put it in **Repository secrets** (`ANTHROPIC_API_KEY`), never in the repo.
+- `.github/workflows/claude-smoke.yml` is manual-only (`workflow_dispatch`) and passes the secret
+  to a single step via `env:`; `ci.yml` runs with `permissions: contents: read`.
 
-- `.github/workflows/ci.yml` has no secrets and `permissions: contents: read`.
-- `.github/workflows/claude-smoke.yml` is **manual only** (`workflow_dispatch`) and passes
-the secret to a single step via `env:`, which is how it reaches `config.anthropic_api_key()`
-(same variable name as in `.env`, so no code changes).
-- Never use `pull_request_target` with untrusted code, and never echo secrets in logs.
+## 🧪 Tests & checks
 
-## CI and branching
-
-- CI runs only on `push` to `main` (i.e. when a feature branch is merged) or on manual
-dispatch — feature-branch pushes do not trigger it.
-- `main` is protected: no deletions, no force pushes for regular contributors; repository
-admins can bypass (the owner can still force-push).
-
-## Tests
-
-```bash
-cd backend && python -m pytest -q
-cd frontend && npm test   # includes the axe-core accessibility test
-```
-
-## Dev checks
-
-| 🔧 command | what it checks |
+| ✅ command | what it checks |
 |---|---|
-| `cd backend && ruff check . && ruff format --check .` | Python lint + format |
-| `cd backend && mypy app` | Python types |
-| `cd frontend && npm run format:check` | Prettier |
-| `cd frontend && npm run typecheck` | TypeScript types (`tsc --noEmit`) |
-| `cd frontend && npm run lint && npm run build` | ESLint + production build |
+| `cd backend && python -m pytest -q` | 36 backend tests |
+| `cd backend && ruff check . && ruff format --check . && mypy app` | Python lint · format · types |
+| `cd frontend && npm test` | 13 Vitest tests incl. axe accessibility |
+| `cd frontend && npm run typecheck && npm run lint && npm run format:check` | TypeScript · ESLint · Prettier |
+| `cd frontend && npm run build` | production build |
 
-All of the above run in CI. Optional local pre-commit hooks: `pip install pre-commit && pre-commit install`.
-Dependabot checks pip / npm / GitHub Actions weekly (`.github/dependabot.yml`).
+CI triggers only on `push` to `main` (i.e. when a feature branch is merged) or manual dispatch.
+`main` is protected (no deletions, no force pushes except repository admins).
 
-## Not done yet (known limits)
+## 💰 Token efficiency
 
-- Not deployed; runs locally only.
-- Running tasks live in one server process's memory: a server restart stops running tasks (saved events can still be replayed), and more than one server instance would need a shared channel such as Redis pub/sub.
-- No user login; RLS blocks public access, but per-user policies need Supabase Auth.
-- Accessibility: automated axe-core check plus a manual keyboard and VoiceOver pass; not a full WCAG audit or a test with real assistive-technology users.
+- 🔪 `fetch_url` keeps the first 2500 chars, drops `script`/`style`/`noscript`, collapses whitespace.
+- 🧠 `effort: "low"`, `max_tokens: 1500`, at most 6 loop steps.
+- ♻️ The same URL is fetched once per task; `stop_reason == "max_tokens"` raises instead of returning half an answer.
+- 📊 Every step reports `usage` so cost is visible (input $4 / output $20 per million tokens).
 
-## Built with
+## ⚠️ Known limits
 
-Personal practice project, built in about half a day with Claude Code as a coding assistant.
+- 🚫 Not deployed; runs locally only.
+- 🧵 Running tasks live in one process's memory: a restart stops running tasks (saved events can
+  still be replayed); multiple instances would need a shared channel (e.g. Redis pub/sub).
+- 👤 No login; RLS blocks public access, but per-user policies need Supabase Auth.
+- ♿ Accessibility: automated axe-core checks + manual keyboard/VoiceOver pass, not a full WCAG audit.
+
+## 📄 License
+
+MIT — see [LICENSE](LICENSE). Personal practice project, built with Claude Code as a coding assistant.

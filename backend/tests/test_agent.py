@@ -126,3 +126,18 @@ def test_request_uses_small_output_budget():
 
     run(run_agent("x", fake, emit))
     assert fake.calls[0]["max_tokens"] == 1500
+
+
+def test_tool_description_matches_max_chars():
+    """工具描述里的字数必须和 fetch_url 实际截断的字数一致，防止改了一处漏另一处。"""
+    from app.agent import TOOLS
+    from app.tools import MAX_CHARS
+
+    assert MAX_CHARS == 2500
+    assert str(MAX_CHARS) in TOOLS[0]["description"]
+
+
+def test_system_prompt_has_no_length_limit_sentence():
+    from app.agent import SYSTEM
+
+    assert "150 words" not in SYSTEM
