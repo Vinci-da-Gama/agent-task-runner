@@ -11,9 +11,11 @@ class FakeClaude:
 
     def __init__(self, responses):
         self._responses = list(responses)
+        self.calls: list[dict] = []
         self.beta = NS(messages=NS(create=self._create))
 
     async def _create(self, **kwargs):
+        self.calls.append(kwargs)
         return self._responses.pop(0)
 
 
@@ -24,7 +26,9 @@ def usage(i, o):
 TOOL_CALL = NS(
     stop_reason="tool_use",
     usage=usage(100, 20),
-    content=[NS(type="tool_use", id="tu_1", name="fetch_url", input={"url": "https://example.com"})],
+    content=[
+        NS(type="tool_use", id="tu_1", name="fetch_url", input={"url": "https://example.com"})
+    ],
 )
 FINAL = NS(stop_reason="end_turn", usage=usage(300, 50), content=[NS(type="text", text="总结完成")])
 
@@ -42,7 +46,11 @@ def test_tool_loop_sums_tokens_and_emits_steps():
     async def fake_fetch(url):
         return "Example Domain"
 
-    out = run(run_agent("总结 https://example.com", FakeClaude([TOOL_CALL, FINAL]), emit, fetch=fake_fetch))
+    out = run(
+        run_agent(
+            "总结 https://example.com", FakeClaude([TOOL_CALL, FINAL]), emit, fetch=fake_fetch
+        )
+    )
     assert out == {"result": "总结完成", "input_tokens": 400, "output_tokens": 70}
     assert any("正在打开 https://example.com" in e.get("message", "") for e in events)
 
@@ -70,3 +78,51 @@ def test_stops_after_max_steps():
 
     with pytest.raises(RuntimeError):
         run(run_agent("x", FakeClaude([TOOL_CALL] * 10), emit, fetch=fake_fetch))
+
+
+def test_same_url_is_fetched_only_once():
+    """同一个 URL 模型要两次，只抓一次（省 HTTP 也省 token）。"""
+    events = []
+
+    async def emit(e):
+        events.append(e)
+
+    fetches = []
+
+    async def fake_fetch(url):
+        fetches.append(url)
+        return "Example Domain"
+
+    tool_call_2 = NS(
+        stop_reason="tool_use",
+        usage=usage(50, 10),
+        content=[
+            NS(type="tool_use", id="tu_2", name="fetch_url", input={"url": "https://example.com"})
+        ],
+    )
+    out = run(run_agent("x", FakeClaude([TOOL_CALL, tool_call_2, FINAL]), emit, fetch=fake_fetch))
+    assert fetches == ["https://example.com"]
+    assert out["result"] == "总结完成"
+    assert any("复用已抓取" in e.get("message", "") for e in events)
+
+
+def test_max_tokens_stop_reason_raises_instead_of_returning_half_answer():
+    truncated = NS(
+        stop_reason="max_tokens", usage=usage(1, 1500), content=[NS(type="text", text="半截")]
+    )
+
+    async def emit(e):
+        pass
+
+    with pytest.raises(RuntimeError, match="max_tokens"):
+        run(run_agent("x", FakeClaude([truncated]), emit))
+
+
+def test_request_uses_small_output_budget():
+    fake = FakeClaude([FINAL])
+
+    async def emit(e):
+        pass
+
+    run(run_agent("x", fake, emit))
+    assert fake.calls[0]["max_tokens"] == 1500
