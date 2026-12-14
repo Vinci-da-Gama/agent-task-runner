@@ -41,7 +41,10 @@ export default function History() {
       <Suspense fallback={<p>加载中…</p>}>
         <TaskList />
       </Suspense>
-      <Link className="underline text-sm" href="/">
+      <Link
+        className="inline-block py-2 underline text-sm focus-visible:outline focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
+        href="/"
+      >
         ← 返回
       </Link>
     </main>
