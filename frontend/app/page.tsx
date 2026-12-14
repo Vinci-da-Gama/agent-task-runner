@@ -43,11 +43,17 @@ export default function Home() {
       dispatch(e);
     };
     ws.onclose = () => {
-      // 网络断了但任务没完：2 秒后带 last_seq 重连，只补缺少的事件（最多试 5 次）
+      if (finished.current) return; // 任务已经结束（收到 done / error），正常关闭
       const taskId = localStorage.getItem(SAVED_TASK);
-      if (!finished.current && taskId && retries.current < 5) {
+      if (taskId && retries.current < 5) {
+        // 网络断了但任务没完：2 秒后带 last_seq 重连，只补缺少的事件（最多试 5 次）
         retries.current += 1;
         setTimeout(() => connect({ task_id: taskId, last_seq: lastSeq.current }), 2000);
+      } else if (taskId) {
+        // 重试 5 次都没连上：提示用户。task_id 保留着，稍后刷新页面还能补齐
+        dispatch({ type: "error", message: "连接后端失败，已重试 5 次，请稍后刷新页面" });
+      } else {
+        dispatch({ type: "error", message: "连接后端失败，后端启动了吗？" });
       }
     };
   }
