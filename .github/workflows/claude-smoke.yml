@@ -1,11 +1,11 @@
 name: Claude live smoke test (manual)
 
-# 这个 workflow 不会随 push 自动跑，只能手动触发（Actions -> Run workflow）。
-# 它真的调用一次 Claude API（花几美分），用来确认 secret 里的 key 还能用。
+# This workflow never runs on push: it must be triggered manually (Actions -> Run workflow).
+# It makes one real Claude API call (costs a few cents) to confirm the key in the secret works.
 #
-# 需要的 Repository secret（Settings -> Secrets and variables -> Actions）：
+# Required repository secret (Settings -> Secrets and variables -> Actions):
 #   ANTHROPIC_API_KEY
-# 没设置这个 secret 时，脚本会给出明确提示并失败，不会泄露任何东西。
+# Without the secret the script fails with a clear message and leaks nothing.
 on:
   workflow_dispatch:
 
@@ -25,7 +25,8 @@ jobs:
           python-version: "3.12"
       - run: pip install -r requirements.txt
       - name: Call Claude once
-        # secret 只在需要它的这一步注入，而且通过 env 传，不写进命令行（避免注入和被日志打印）
+        # The secret is injected only into the step that needs it, via env (never on the
+        # command line), so it cannot be echoed into the logs
         env:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
         run: python scripts/claude_smoke.py

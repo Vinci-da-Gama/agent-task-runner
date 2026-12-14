@@ -14,7 +14,7 @@ def setup_fakes(monkeypatch, agent):
 
 def test_websocket_streams_progress(monkeypatch):
     async def fake_agent(prompt, client, emit):
-        await emit({"type": "step", "step": 1, "message": "正在打开 https://example.com"})
+        await emit({"type": "step", "step": 1, "message": "Fetching https://example.com"})
         return {"result": "ok", "input_tokens": 10, "output_tokens": 5}
 
     setup_fakes(monkeypatch, fake_agent)
@@ -34,8 +34,8 @@ def test_empty_prompt_returns_error():
 
 
 def test_missing_api_key_returns_clear_error(monkeypatch):
-    """没填 ANTHROPIC_API_KEY（根目录 .env 和 CI secrets 都没有）时，
-    页面应该看到看得懂的提示，而不是连接直接断掉。"""
+    """Without ANTHROPIC_API_KEY (neither the root .env nor CI secrets set it)
+    the page gets a readable error instead of a dropped connection."""
     monkeypatch.setenv("ANTHROPIC_API_KEY", "")
     with TestClient(main.app).websocket_connect("/ws") as ws:
         ws.send_json({"prompt": "hi"})
@@ -45,9 +45,9 @@ def test_missing_api_key_returns_clear_error(monkeypatch):
 
 
 def test_invalid_payloads_return_errors(monkeypatch):
-    """pydantic 校验：类型不对的入参返回 error 事件，而不是把连接弄崩。"""
+    """pydantic validation: malformed payloads get an error event instead of crashing the socket."""
     with TestClient(main.app).websocket_connect("/ws") as ws:
-        ws.send_json({"prompt": 123})  # prompt 必须是字符串
+        ws.send_json({"prompt": 123})  # prompt must be a string
         assert ws.receive_json()["type"] == "error"
     with TestClient(main.app).websocket_connect("/ws") as ws:
         ws.send_json({"task_id": "abc", "last_seq": "not-a-number"})
@@ -73,7 +73,7 @@ def test_tasks_endpoint_validates_rows(monkeypatch):
         r = client.get("/tasks")
     assert r.status_code == 200
     assert r.json()[0]["id"] == "1"
-    # /tasks 现在在 OpenAPI 里有响应 schema 了
+    # /tasks now has a response schema in OpenAPI
     schema = main.app.openapi()["paths"]["/tasks"]["get"]["responses"]["200"]["content"][
         "application/json"
     ]["schema"]
@@ -81,14 +81,14 @@ def test_tasks_endpoint_validates_rows(monkeypatch):
 
 
 def test_reconnect_replays_missed_events(monkeypatch):
-    """模拟刷新：第 1 个连接收到 seq 1 后断开；任务继续跑；
-    第 2 个连接带 last_seq=1，应该补到 seq 2、3、4，不重复 seq 1。"""
+    """Simulates a refresh: the first socket reads seq 1 then closes; the task keeps
+    running; the second socket sends last_seq=1 and gets seq 2, 3, 4 - no duplicate 1."""
 
     async def slow_agent(prompt, client, emit):
-        await emit({"type": "step", "step": 1, "message": "正在打开第 1 个网站"})
-        await asyncio.sleep(0.2)  # 这段时间里页面"刷新"了
-        await emit({"type": "step", "step": 2, "message": "正在打开第 2 个网站"})
-        await emit({"type": "step", "step": 3, "message": "正在写总结"})
+        await emit({"type": "step", "step": 1, "message": "Fetching page 1"})
+        await asyncio.sleep(0.2)  # the page is "refreshed" during this time
+        await emit({"type": "step", "step": 2, "message": "Fetching page 2"})
+        await emit({"type": "step", "step": 3, "message": "Writing the summary"})
         return {"result": "ok", "input_tokens": 1, "output_tokens": 1}
 
     setup_fakes(monkeypatch, slow_agent)
@@ -97,7 +97,7 @@ def test_reconnect_replays_missed_events(monkeypatch):
             ws.send_json({"prompt": "hi"})
             task_id = ws.receive_json()["task_id"]
             assert ws.receive_json()["seq"] == 1
-        # 第 1 个连接已关闭（= 用户刷新页面）
+        # the first connection is closed now (= the user refreshed the page)
         with client.websocket_connect("/ws") as ws:
             ws.send_json({"task_id": task_id, "last_seq": 1})
             seqs = [ws.receive_json()["seq"] for _ in range(3)]

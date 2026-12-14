@@ -1,10 +1,12 @@
-"""所有密钥的唯一入口。
+"""Single source of truth for every key.
 
-密钥只放在仓库根目录的 .env 文件里（不进 Git，模板见 .env.example）。
-任何代码要 key 都必须通过这个模块拿，不要在别的地方直接读环境变量。
+Keys live only in the .env file at the repository root (git-ignored, template in .env.example).
+Every piece of code that needs a key must go through this module; do not read environment
+variables directly anywhere else.
 
-GitHub Actions 里没有这个文件：CI 通过 Repository secrets 注入同名环境变量，
-load_dotenv(override=False) 不会覆盖进程里已有的变量，所以 CI 和本地用同一套代码。
+GitHub Actions has no such file: CI injects environment variables with the same names from
+repository secrets, and load_dotenv(override=False) never overrides variables that already
+exist in the process, so local and CI use the same code.
 """
 
 from __future__ import annotations
@@ -14,21 +16,22 @@ from pathlib import Path
 
 from dotenv import load_dotenv
 
-# backend/app/config.py -> parents[2] 就是仓库根目录
+# backend/app/config.py -> parents[2] is the repository root
 REPO_ROOT = Path(__file__).resolve().parents[2]
 ENV_FILE = REPO_ROOT / ".env"
 
-# override=False：进程里已经有的变量（例如 CI secrets）优先，本地则读 .env 文件
+# override=False: variables already present in the process (e.g. CI secrets) win;
+# locally the .env file is used
 load_dotenv(ENV_FILE, override=False)
 
 
 def get(name: str, default: str = "") -> str:
-    """读一个变量（来自根目录 .env，或 CI 注入的同名环境变量）。"""
+    """Read one variable (from the root .env, or an env var injected by CI)."""
     return (os.getenv(name) or default).strip()
 
 
 def anthropic_api_key() -> str:
-    """Claude API key。"""
+    """Claude API key."""
     return get("ANTHROPIC_API_KEY")
 
 
@@ -41,6 +44,6 @@ def supabase_secret_key() -> str:
 
 
 def allowed_origins() -> list[str]:
-    """允许访问后端的前端来源（逗号分隔），默认只允许本地开发用的 :3000。"""
+    """Frontend origins allowed to call the backend (comma separated)."""
     raw = get("ALLOWED_ORIGINS", "http://localhost:3000")
     return [o.strip() for o in raw.split(",") if o.strip()]

@@ -6,11 +6,11 @@ import { estimateCostUSD } from "@/lib/progress";
 import { focusRing } from "@/lib/ui";
 import { useTaskSocket } from "@/lib/useTaskSocket";
 
-const statusText = { idle: "未开始", running: "运行中", done: "已完成", failed: "失败" };
+const statusText = { idle: "Not started", running: "Running", done: "Done", failed: "Failed" };
 
 export default function Home() {
   const [prompt, setPrompt] = useState(
-    "请分别总结这两个网页：https://example.com https://www.python.org",
+    "Summarise these two pages: https://example.com https://www.python.org",
   );
   const { state, start } = useTaskSocket();
 
@@ -20,9 +20,9 @@ export default function Home() {
   return (
     <main className="mx-auto max-w-2xl p-8 space-y-4">
       <h1 className="text-2xl font-bold">Agent Task Runner</h1>
-      {/* 每个输入框都要有看得见的文字标签（WCAG 1.3.1 / 3.3.2） */}
+      {/* Every input needs a visible text label (WCAG 1.3.1 / 3.3.2) */}
       <label htmlFor="prompt" className="block font-medium">
-        任务内容
+        Task
       </label>
       <textarea
         id="prompt"
@@ -30,23 +30,23 @@ export default function Home() {
         value={prompt}
         onChange={(e) => setPrompt(e.target.value)}
       />
-      {/* 用真正的 <button>，键盘 Tab + 回车就能用；高度 ≥ 24px（WCAG 2.5.8） */}
+      {/* A real <button>: Tab + Enter works, and it is at least 24px tall (WCAG 2.5.8) */}
       <button
         type="button"
         className={`bg-black text-white rounded px-4 py-2 min-h-11 disabled:opacity-50 ${focusRing}`}
         onClick={() => start(prompt)}
         disabled={running}
       >
-        {running ? "运行中…" : "开始任务"}
+        {running ? "Running…" : "Start task"}
       </button>
-      {/* 读屏软件会自动朗读这里的变化（WCAG 4.1.3 状态消息） */}
+      {/* Screen readers announce changes here automatically (WCAG 4.1.3 Status Messages) */}
       <p role="status" className="font-medium">
-        状态：{statusText[state.status]}
-        {latest && `。${latest}`}
+        Status: {statusText[state.status]}
+        {latest && `. ${latest}`}
       </p>
       <section aria-labelledby="progress-title" aria-busy={running}>
         <h2 id="progress-title" className="font-semibold">
-          实时进度
+          Live progress
         </h2>
         <ol className="list-decimal pl-6 text-sm">
           {state.logs.map((line, i) => (
@@ -55,19 +55,19 @@ export default function Home() {
         </ol>
       </section>
       <p className="text-sm">
-        本任务用量：输入 {state.inputTokens} tokens，输出 {state.outputTokens} tokens， 约 $
+        This task: {state.inputTokens} input tokens, {state.outputTokens} output tokens, ≈ $
         {estimateCostUSD(state.inputTokens, state.outputTokens).toFixed(4)}
       </p>
       {state.result && (
         <section aria-labelledby="result-title">
           <h2 id="result-title" className="font-semibold">
-            结果
+            Result
           </h2>
           <pre className="whitespace-pre-wrap border rounded p-3 text-sm">{state.result}</pre>
         </section>
       )}
       <Link className={`inline-block py-2 underline text-sm ${focusRing}`} href="/history">
-        查看历史任务 →
+        View task history →
       </Link>
     </main>
   );

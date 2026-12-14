@@ -1,4 +1,4 @@
-"""Run 的生命周期：内存封顶、过期清理、数据库失败不杀任务。"""
+"""Run lifecycle: memory cap, expiry pruning, DB failures do not kill the task."""
 
 import asyncio
 
@@ -10,7 +10,7 @@ from app import db, runs
 
 def _fake_agent(result="ok"):
     async def agent(prompt, client, emit):
-        await emit({"type": "step", "step": 1, "message": "正在打开 https://example.com"})
+        await emit({"type": "step", "step": 1, "message": "Fetching https://example.com"})
         return {"result": result, "input_tokens": 1, "output_tokens": 1}
 
     return agent
@@ -44,7 +44,7 @@ def test_expired_finished_runs_are_dropped(monkeypatch):
     run = runs.Run("p")
     run.close()
     runs.RUNS[run.task_id] = run
-    monkeypatch.setattr(runs, "RUN_TTL_SECONDS", -1)  # 让所有已结束的都算过期
+    monkeypatch.setattr(runs, "RUN_TTL_SECONDS", -1)  # make every finished run look expired
     runs._prune()
     assert run.task_id not in runs.RUNS
 
@@ -96,5 +96,5 @@ def test_emit_validates_event_shape(monkeypatch):
     with pytest.raises(ValidationError):
         asyncio.run(run.emit({"type": "nonsense", "foo": 1}))
     with pytest.raises(ValidationError):
-        asyncio.run(run.emit({"type": "step", "step": 1}))  # 少了 message
-    assert len(run.events) == 1  # 校验失败不会污染已记录的事件
+        asyncio.run(run.emit({"type": "step", "step": 1}))  # missing message
+    assert len(run.events) == 1  # a failed validation does not pollute the recorded events

@@ -1,17 +1,17 @@
 name: CI
 
-# 只在合并进主分支（main）时自动运行；feature 分支的 push 不会触发。
-# 需要手动跑一次时，在 Actions 页面点 "Run workflow"（workflow_dispatch）。
+# Runs automatically only when something is merged into main; pushes to feature
+# branches do not trigger it. To run it by hand, click "Run workflow" on the Actions page.
 on:
   push:
     branches: [main]
   workflow_dispatch:
 
-# 最小权限：CI 只需要读代码，GITHUB_TOKEN 拿不到写权限
+# Least privilege: CI only needs to read the code, the GITHUB_TOKEN cannot write
 permissions:
   contents: read
 
-# 同一分支上新的运行会取消旧的，省时间
+# A newer run on the same branch cancels the older one to save time
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
@@ -49,6 +49,6 @@ jobs:
       - run: npm test
       - run: npm run lint
       - run: npm run build
-      # 依赖漏洞提醒：发现 high 级别问题会让这一步标黄，但不阻塞合并
+      # Dependency audit: high severity findings turn this step yellow but never block a merge
       - run: npm audit --audit-level=high
         continue-on-error: true

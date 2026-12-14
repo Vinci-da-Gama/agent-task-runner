@@ -1,6 +1,8 @@
-"""把任务存进 Supabase。没配置 Supabase 时自动跳过，方便本地先跑通。
+"""Store tasks in Supabase. Without Supabase configured everything is skipped, so the
+backend still runs locally.
 
-密钥从 app.config 拿（唯一来源：仓库根目录的 .env，CI 里是 secrets 注入的环境变量）。
+Keys come from app.config (single source: the .env at the repo root, or env vars injected
+from CI secrets).
 """
 
 from supabase import create_client
@@ -9,7 +11,7 @@ from app import config
 
 _client = None
 
-# GET /tasks 只返回列表页要用的列；steps 不在这里（详情时才需要）
+# GET /tasks only returns the columns the list page needs; steps is not included here
 TASK_COLUMNS = "id,prompt,status,result,input_tokens,output_tokens,created_at"
 
 
@@ -30,7 +32,7 @@ def save_task(row: dict) -> None:
 
 
 def list_tasks(limit: int = 20, offset: int = 0) -> list[dict]:
-    """列表页只需要这几个字段，不带 steps（那份 jsonb 可能很大）。"""
+    """The list page only needs these columns; steps (a jsonb blob) can be large."""
     db = get_db()
     if not db:
         return []
@@ -38,7 +40,7 @@ def list_tasks(limit: int = 20, offset: int = 0) -> list[dict]:
         db.table("tasks")
         .select(TASK_COLUMNS)
         .order("created_at", desc=True)
-        .range(offset, offset + limit - 1)  # range 两端都包含
+        .range(offset, offset + limit - 1)  # range is inclusive on both ends
         .execute()
     )
     return res.data

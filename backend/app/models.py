@@ -1,4 +1,4 @@
-"""请求 / 响应的 pydantic 模型：显式、严格的类型校验。"""
+"""Pydantic models for requests, responses and emitted events: explicit, strict typing."""
 
 from typing import Literal
 
@@ -6,7 +6,7 @@ from pydantic import BaseModel, Field, field_validator
 
 
 class StartTask(BaseModel):
-    """WS 收到的新任务消息：{"prompt": "..."}"""
+    """New-task payload received over WS: {"prompt": "..."}"""
 
     prompt: str = Field(min_length=1, max_length=4000)
 
@@ -15,19 +15,19 @@ class StartTask(BaseModel):
     def not_blank(cls, v: str) -> str:
         v = v.strip()
         if not v:
-            raise ValueError("prompt 不能为空")
+            raise ValueError("prompt must not be empty")
         return v
 
 
 class ResumeTask(BaseModel):
-    """WS 收到的重连消息：{"task_id": "...", "last_seq": 3}"""
+    """Reconnect payload received over WS: {"task_id": "...", "last_seq": 3}"""
 
     task_id: str = Field(min_length=1)
     last_seq: int = Field(default=0, ge=0)
 
 
 class TaskOut(BaseModel):
-    """GET /tasks 返回的每一行"""
+    """One row returned by GET /tasks"""
 
     id: str
     prompt: str
@@ -64,5 +64,5 @@ class ErrorEvent(BaseModel):
     message: str
 
 
-# 后端推给前端的事件（seq 由 runs.Run.emit 加上）；形状写错会立刻报错
+# Events pushed to the browser (seq is added by runs.Run.emit); a wrong shape fails fast
 AgentEvent = StepEvent | TokensEvent | DoneEvent | ErrorEvent

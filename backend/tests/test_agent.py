@@ -7,7 +7,7 @@ from app.agent import run_agent
 
 
 class FakeClaude:
-    """假的 Claude：第 1 次要求调用工具，第 2 次给出总结。不花钱、不联网。"""
+    """Fake Claude: first asks for a tool call, then returns a summary. No cost, no network."""
 
     def __init__(self, responses):
         self._responses = list(responses)
@@ -30,7 +30,9 @@ TOOL_CALL = NS(
         NS(type="tool_use", id="tu_1", name="fetch_url", input={"url": "https://example.com"})
     ],
 )
-FINAL = NS(stop_reason="end_turn", usage=usage(300, 50), content=[NS(type="text", text="总结完成")])
+FINAL = NS(
+    stop_reason="end_turn", usage=usage(300, 50), content=[NS(type="text", text="Summary done")]
+)
 
 
 def run(coro):
@@ -48,11 +50,11 @@ def test_tool_loop_sums_tokens_and_emits_steps():
 
     out = run(
         run_agent(
-            "总结 https://example.com", FakeClaude([TOOL_CALL, FINAL]), emit, fetch=fake_fetch
+            "Summarise https://example.com", FakeClaude([TOOL_CALL, FINAL]), emit, fetch=fake_fetch
         )
     )
-    assert out == {"result": "总结完成", "input_tokens": 400, "output_tokens": 70}
-    assert any("正在打开 https://example.com" in e.get("message", "") for e in events)
+    assert out == {"result": "Summary done", "input_tokens": 400, "output_tokens": 70}
+    assert any("Fetching https://example.com" in e.get("message", "") for e in events)
 
 
 def test_tool_error_is_sent_back_not_crash():
@@ -65,8 +67,8 @@ def test_tool_error_is_sent_back_not_crash():
         raise ValueError("timeout")
 
     out = run(run_agent("x", FakeClaude([TOOL_CALL, FINAL]), emit, fetch=broken_fetch))
-    assert out["result"] == "总结完成"
-    assert any("打开失败" in e.get("message", "") for e in events)
+    assert out["result"] == "Summary done"
+    assert any("Fetch failed" in e.get("message", "") for e in events)
 
 
 def test_stops_after_max_steps():
@@ -81,7 +83,7 @@ def test_stops_after_max_steps():
 
 
 def test_same_url_is_fetched_only_once():
-    """同一个 URL 模型要两次，只抓一次（省 HTTP 也省 token）。"""
+    """The model asks for the same URL twice; it is fetched only once (saves HTTP and tokens)."""
     events = []
 
     async def emit(e):
@@ -102,13 +104,13 @@ def test_same_url_is_fetched_only_once():
     )
     out = run(run_agent("x", FakeClaude([TOOL_CALL, tool_call_2, FINAL]), emit, fetch=fake_fetch))
     assert fetches == ["https://example.com"]
-    assert out["result"] == "总结完成"
-    assert any("复用已抓取" in e.get("message", "") for e in events)
+    assert out["result"] == "Summary done"
+    assert any("Reusing cached fetch" in e.get("message", "") for e in events)
 
 
 def test_max_tokens_stop_reason_raises_instead_of_returning_half_answer():
     truncated = NS(
-        stop_reason="max_tokens", usage=usage(1, 1500), content=[NS(type="text", text="半截")]
+        stop_reason="max_tokens", usage=usage(1, 1500), content=[NS(type="text", text="truncated")]
     )
 
     async def emit(e):
@@ -129,7 +131,7 @@ def test_request_uses_small_output_budget():
 
 
 def test_tool_description_matches_max_chars():
-    """工具描述里的字数必须和 fetch_url 实际截断的字数一致，防止改了一处漏另一处。"""
+    """The character count in the tool description must match what fetch_url actually truncates."""
     from app.agent import TOOLS
     from app.tools import MAX_CHARS
 

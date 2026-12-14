@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// 用假的 WebSocket 测试「开任务 / 断线重连补齐 / 去重 / 刷新恢复」。
+// Tests with a fake WebSocket: start a task / reconnect and catch up / dedupe / resume after refresh.
 import { act, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { MAX_RETRIES, RETRY_DELAY_MS, SAVED_TASK, useTaskSocket } from "./useTaskSocket";
@@ -24,7 +24,7 @@ class FakeWebSocket {
 
   close() {}
 
-  // 测试里手动触发这些事件
+  // trigger these events manually from the tests
   open() {
     this.onopen?.();
   }
@@ -53,25 +53,25 @@ afterEach(() => {
 it("start() sends prompt, saves task id on started, clears it on done and ignores duplicate seq", () => {
   const { result } = renderHook(() => useTaskSocket());
 
-  act(() => result.current.start("总结 https://example.com"));
+  act(() => result.current.start("Summarise https://example.com"));
   const ws = FakeWebSocket.instances[0];
   expect(ws.url).toContain("/ws");
 
   act(() => ws.open());
-  expect(JSON.parse(ws.sent[0])).toEqual({ prompt: "总结 https://example.com" });
+  expect(JSON.parse(ws.sent[0])).toEqual({ prompt: "Summarise https://example.com" });
 
   act(() => ws.emit({ type: "started", task_id: "task-1" }));
   expect(localStorage.getItem(SAVED_TASK)).toBe("task-1");
 
-  act(() => ws.emit({ type: "step", seq: 1, step: 1, message: "第 1 轮" }));
-  act(() => ws.emit({ type: "step", seq: 1, step: 1, message: "第 1 轮" })); // 重复，应忽略
+  act(() => ws.emit({ type: "step", seq: 1, step: 1, message: "Round 1" }));
+  act(() => ws.emit({ type: "step", seq: 1, step: 1, message: "Round 1" })); // duplicate: should be ignored
   act(() => ws.emit({ type: "done", seq: 2, result: "ok", input_tokens: 1, output_tokens: 1 }));
   act(() => ws.serverClose());
 
   expect(result.current.state.status).toBe("done");
-  expect(result.current.state.logs).toEqual(["第 1 轮"]);
+  expect(result.current.state.logs).toEqual(["Round 1"]);
   expect(localStorage.getItem(SAVED_TASK)).toBeNull();
-  expect(FakeWebSocket.instances).toHaveLength(1); // 任务已结束，不再重连
+  expect(FakeWebSocket.instances).toHaveLength(1); // task finished: no reconnect
 });
 
 it("reconnects with task_id + last_seq after an unexpected close and does not duplicate rows", () => {
@@ -80,10 +80,10 @@ it("reconnects with task_id + last_seq after an unexpected close and does not du
   act(() => result.current.start("p"));
   const ws = FakeWebSocket.instances[0];
   act(() => ws.emit({ type: "started", task_id: "task-9" }));
-  act(() => ws.emit({ type: "step", seq: 1, step: 1, message: "第 1 轮" }));
-  act(() => ws.emit({ type: "step", seq: 2, step: 2, message: "正在打开 https://a.com" }));
+  act(() => ws.emit({ type: "step", seq: 1, step: 1, message: "Round 1" }));
+  act(() => ws.emit({ type: "step", seq: 2, step: 2, message: "Fetching https://a.com" }));
 
-  act(() => ws.serverClose()); // 网络断了，但任务还没结束
+  act(() => ws.serverClose()); // network dropped, but the task is still running
   expect(FakeWebSocket.instances).toHaveLength(1);
 
   act(() => {
@@ -94,11 +94,15 @@ it("reconnects with task_id + last_seq after an unexpected close and does not du
   act(() => ws2.open());
   expect(JSON.parse(ws2.sent[0])).toEqual({ task_id: "task-9", last_seq: 2 });
 
-  // 重连后补发：seq 2 是看过的（忽略），seq 3 是新的
-  act(() => ws2.emit({ type: "step", seq: 2, step: 2, message: "正在打开 https://a.com" }));
-  act(() => ws2.emit({ type: "step", seq: 3, step: 3, message: "正在写总结" }));
+  // after reconnect: seq 2 was already seen (ignored), seq 3 is new
+  act(() => ws2.emit({ type: "step", seq: 2, step: 2, message: "Fetching https://a.com" }));
+  act(() => ws2.emit({ type: "step", seq: 3, step: 3, message: "Writing the summary" }));
 
-  expect(result.current.state.logs).toEqual(["第 1 轮", "正在打开 https://a.com", "正在写总结"]);
+  expect(result.current.state.logs).toEqual([
+    "Round 1",
+    "Fetching https://a.com",
+    "Writing the summary",
+  ]);
   expect(result.current.state.lastSeq).toBe(3);
   unmount();
 });

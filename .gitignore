@@ -1,4 +1,4 @@
-# 唯一的密钥文件：永远不要提交（模板是 .env.example）
+# The single secrets file: never commit it (template: .env.example)
 .env
 .env.local
 !.env.example

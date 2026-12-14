@@ -1,5 +1,7 @@
-// 纯函数：把后端推来的一条事件，合并进页面状态。方便用 Vitest 测试。
-// 除了 started，每条事件都带 seq（序号），用来断线重连后补齐和去重。
+// Pure functions: merge one event pushed by the backend into the page state.
+// Easy to test with Vitest.
+// Every event except "started" carries a seq (sequence number), used to replay missed
+// events and deduplicate after a reconnect.
 export type AgentEvent =
   | { type: "started"; task_id: string }
   | { type: "step"; seq?: number; step: number; message: string }
@@ -10,7 +12,7 @@ export type AgentEvent =
 export type TaskState = {
   status: "idle" | "running" | "done" | "failed";
   taskId: string | null;
-  lastSeq: number; // 已经处理到第几条事件
+  lastSeq: number; // highest event seq processed so far
   logs: string[];
   inputTokens: number;
   outputTokens: number;
@@ -31,7 +33,7 @@ export function applyEvent(state: TaskState, e: AgentEvent): TaskState {
   if (e.type === "started") {
     return { ...initialState, status: "running", taskId: e.task_id };
   }
-  // 重连时可能收到处理过的事件：序号不比 lastSeq 大就忽略
+  // A reconnect may replay events we already handled: ignore anything not newer than lastSeq
   if (e.seq !== undefined && e.seq <= state.lastSeq) return state;
   const next = { ...state, lastSeq: e.seq ?? state.lastSeq };
   switch (e.type) {
@@ -47,11 +49,11 @@ export function applyEvent(state: TaskState, e: AgentEvent): TaskState {
     case "done":
       return { ...next, status: "done", result: e.result };
     case "error":
-      return { ...next, status: "failed", logs: [...state.logs, "错误：" + e.message] };
+      return { ...next, status: "failed", logs: [...state.logs, "Error: " + e.message] };
   }
 }
 
-// Claude Opus 5.5 价格：输入 $4 / 百万 token，输出 $20 / 百万 token
+// Claude Opus 5.5 pricing: $4 per million input tokens, $20 per million output tokens
 export function estimateCostUSD(inputTokens: number, outputTokens: number): number {
   return (inputTokens * 4 + outputTokens * 20) / 1_000_000;
 }

@@ -1,6 +1,6 @@
 version: 2
 
-# 每周自动检查依赖更新（pip / npm / GitHub Actions），开 PR 由 CI 验证
+# Weekly dependency updates (pip / npm / GitHub Actions); opens PRs that CI verifies
 updates:
   - package-ecosystem: pip
     directory: /backend

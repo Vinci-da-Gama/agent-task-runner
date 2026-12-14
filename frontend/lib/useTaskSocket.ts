@@ -4,9 +4,9 @@ import { useCallback, useEffect, useReducer, useRef } from "react";
 import { AgentEvent, TaskState, applyEvent, initialState } from "@/lib/progress";
 
 export const WS_URL = process.env.NEXT_PUBLIC_WS_URL ?? "ws://localhost:8000/ws";
-export const SAVED_TASK = "agent-task-id"; // 浏览器 localStorage 里的键名
-export const RETRY_DELAY_MS = 2000; // 断线后多久重连
-export const MAX_RETRIES = 5; // 最多重连几次
+export const SAVED_TASK = "agent-task-id"; // key used in browser localStorage
+export const RETRY_DELAY_MS = 2000; // wait before reconnecting after a drop
+export const MAX_RETRIES = 5; // maximum number of reconnect attempts
 
 export type TaskAction = AgentEvent | "reset";
 
@@ -16,16 +16,17 @@ export function taskReducer(state: TaskState, action: TaskAction): TaskState {
 
 type Payload = { prompt: string } | { task_id: string; last_seq: number };
 
-/** 管理一条任务的生命周期：开新任务、断线重连（按 last_seq 补齐）、刷新后恢复。 */
+/** Manages one task's lifecycle: start a task, reconnect and catch up by last_seq,
+ * and resume after a page refresh. */
 export function useTaskSocket() {
   const [state, dispatch] = useReducer(taskReducer, initialState);
-  // ref 保存最新值，给 WebSocket 的回调用（回调里读不到最新的 state）
+  // refs hold the latest values for WebSocket callbacks (callbacks cannot see fresh state)
   const lastSeq = useRef(0);
   const finished = useRef(false);
   const retries = useRef(0);
 
   const connect = useCallback((payload: Payload) => {
-    // 用函数声明（会被提升），这样 onclose 里可以递归调用自己来重连
+    // a function declaration (hoisted) so onclose can call it recursively to reconnect
     function open(p: Payload) {
       const ws = new WebSocket(WS_URL);
       ws.onopen = () => ws.send(JSON.stringify(p));
@@ -41,27 +42,30 @@ export function useTaskSocket() {
         dispatch(e);
       };
       ws.onclose = () => {
-        if (finished.current) return; // 任务已经结束（收到 done / error），正常关闭
+        if (finished.current) return; // task already finished (done / error): normal close
         const taskId = localStorage.getItem(SAVED_TASK);
         if (taskId && retries.current < MAX_RETRIES) {
-          // 网络断了但任务没完：2 秒后带 last_seq 重连，只补缺少的事件
+          // network dropped but the task is still running: reconnect with last_seq
+          // after 2 seconds and only fetch the missing events
           retries.current += 1;
           setTimeout(() => open({ task_id: taskId, last_seq: lastSeq.current }), RETRY_DELAY_MS);
         } else if (taskId) {
-          // 重试次数用完了：提示用户。task_id 保留着，稍后刷新页面还能补齐
+          // out of retries: tell the user. task_id stays saved, so a later refresh can
+          // still catch up
           dispatch({
             type: "error",
-            message: `连接后端失败，已重试 ${MAX_RETRIES} 次，请稍后刷新页面`,
+            message: `Backend unreachable after ${MAX_RETRIES} retries. Try refreshing the page later.`,
           });
         } else {
-          dispatch({ type: "error", message: "连接后端失败，后端启动了吗？" });
+          dispatch({ type: "error", message: "Cannot reach the backend. Is it running?" });
         }
       };
     }
     open(payload);
   }, []);
 
-  // 页面打开（或刷新）时：如果有没跑完的任务，从第 0 条开始补，重建整页进度
+  // When the page opens (or is refreshed): if a task is still unfinished, replay from
+  // seq 0 to rebuild the whole progress list
   useEffect(() => {
     const taskId = localStorage.getItem(SAVED_TASK);
     if (taskId) connect({ task_id: taskId, last_seq: 0 });
