@@ -44,6 +44,42 @@ def test_missing_api_key_returns_clear_error(monkeypatch):
         assert "ANTHROPIC_API_KEY" in msg["message"]
 
 
+def test_invalid_payloads_return_errors(monkeypatch):
+    """pydantic 校验：类型不对的入参返回 error 事件，而不是把连接弄崩。"""
+    with TestClient(main.app).websocket_connect("/ws") as ws:
+        ws.send_json({"prompt": 123})  # prompt 必须是字符串
+        assert ws.receive_json()["type"] == "error"
+    with TestClient(main.app).websocket_connect("/ws") as ws:
+        ws.send_json({"task_id": "abc", "last_seq": "not-a-number"})
+        assert ws.receive_json()["type"] == "error"
+    with TestClient(main.app).websocket_connect("/ws") as ws:
+        ws.send_json(["not", "an", "object"])
+        assert ws.receive_json()["type"] == "error"
+
+
+def test_tasks_endpoint_validates_rows(monkeypatch):
+    row = {
+        "id": "1",
+        "prompt": "hi",
+        "status": "done",
+        "result": "ok",
+        "input_tokens": 3,
+        "output_tokens": 4,
+        "steps": [],
+        "created_at": "2026-01-01T00:00:00Z",
+    }
+    monkeypatch.setattr(main.db, "list_tasks", lambda: [row])
+    with TestClient(main.app) as client:
+        r = client.get("/tasks")
+    assert r.status_code == 200
+    assert r.json()[0]["id"] == "1"
+    # /tasks 现在在 OpenAPI 里有响应 schema 了
+    schema = main.app.openapi()["paths"]["/tasks"]["get"]["responses"]["200"]["content"][
+        "application/json"
+    ]["schema"]
+    assert schema
+
+
 def test_reconnect_replays_missed_events(monkeypatch):
     """模拟刷新：第 1 个连接收到 seq 1 后断开；任务继续跑；
     第 2 个连接带 last_seq=1，应该补到 seq 2、3、4，不重复 seq 1。"""

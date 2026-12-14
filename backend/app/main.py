@@ -3,15 +3,17 @@ import asyncio
 import anthropic
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
+from pydantic import ValidationError
 
 from app import config, db
 from app.agent import run_agent
+from app.models import ResumeTask, StartTask, TaskOut
 from app.runs import RUNS, start_run
 
 app = FastAPI(title="Agent Task Runner")
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:3000"],
+    allow_origins=config.allowed_origins(),  # 根目录 .env 的 ALLOWED_ORIGINS，默认 http://localhost:3000
     allow_methods=["*"],
     allow_headers=["*"],
 )
@@ -30,7 +32,7 @@ def health():
     return {"ok": True}
 
 
-@app.get("/tasks")
+@app.get("/tasks", response_model=list[TaskOut])
 def tasks():
     return db.list_tasks()
 
@@ -43,29 +45,40 @@ async def ws_task(ws: WebSocket):
     await ws.accept()
     try:
         data = await ws.receive_json()
-        last_seq = int(data.get("last_seq") or 0)
-        if data.get("task_id"):
-            run = RUNS.get(data["task_id"])
+        if not isinstance(data, dict):
+            await ws.send_json({"type": "error", "message": "参数不合法：需要 JSON 对象"})
+            return
+        try:
+            if data.get("task_id"):
+                req: ResumeTask | StartTask = ResumeTask.model_validate(data)
+            else:
+                req = StartTask.model_validate(data)
+        except ValidationError as exc:
+            await ws.send_json(
+                {"type": "error", "message": f"参数不合法：{exc.errors()[0]['msg']}"}
+            )
+            return
+
+        if isinstance(req, ResumeTask):
+            last_seq = req.last_seq
+            run = RUNS.get(req.task_id)
             if run is None:
-                # 服务器重启过，内存里没有了：从 Supabase 补发
-                events = await asyncio.to_thread(db.list_events, data["task_id"], last_seq)
+                # 服务器重启过（或内存里的任务已过期清理）：从 Supabase 补发
+                events = await asyncio.to_thread(db.list_events, req.task_id, last_seq)
                 for e in events:
                     await ws.send_json(e)
                 if not events:
                     await ws.send_json({"type": "error", "message": "找不到这个任务"})
                 return
         else:
-            prompt = (data.get("prompt") or "").strip()
-            if not prompt:
-                await ws.send_json({"type": "error", "message": "prompt 不能为空"})
-                return
+            last_seq = 0
             try:
                 client = get_claude()
             except RuntimeError as exc:
                 # 没有 key 时给页面一个看得懂的错误，而不是直接断开连接
                 await ws.send_json({"type": "error", "message": str(exc)})
                 return
-            run = start_run(prompt, client, run_agent)
+            run = start_run(req.prompt, client, run_agent)
             await ws.send_json({"type": "started", "task_id": run.task_id})
         # 先记下任务是否已结束，再订阅（中间没有 await，不会漏事件）
         already_finished = run.finished

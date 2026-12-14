@@ -37,3 +37,9 @@ def supabase_url() -> str:
 
 def supabase_secret_key() -> str:
     return get("SUPABASE_SECRET_KEY")
+
+
+def allowed_origins() -> list[str]:
+    """允许访问后端的前端来源（逗号分隔），默认只允许本地开发用的 :3000。"""
+    raw = get("ALLOWED_ORIGINS", "http://localhost:3000")
+    return [o.strip() for o in raw.split(",") if o.strip()]
