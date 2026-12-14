@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// 历史页的无障碍检查：用 axe-core 扫描「有数据」和「空态」两种渲染结果。
+// History page accessibility: axe-core scans both the populated and the empty state.
 import { render } from "@testing-library/react";
 import axe, { type RunOptions } from "axe-core";
 import { expect, it } from "vitest";
@@ -7,12 +7,12 @@ import { HistoryLayout, TaskList } from "./history-view";
 
 const AXE_OPTIONS: RunOptions = {
   runOnly: { type: "tag", values: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"] },
-  rules: { "color-contrast": { enabled: false } }, // jsdom 算不出颜色，对比度用浏览器检查
+  rules: { "color-contrast": { enabled: false } }, // jsdom cannot compute colours; contrast is checked in a real browser
 };
 
 const sampleTask = {
   id: "1",
-  prompt: "总结 https://example.com",
+  prompt: "Summarise https://example.com",
   status: "done",
   input_tokens: 10,
   output_tokens: 5,

@@ -1,11 +1,11 @@
-"""最小的 LLM 工具调用循环（tool-use loop）。"""
+"""Minimal LLM tool-use loop."""
 
 from collections.abc import Awaitable, Callable
 
 from app.tools import MAX_CHARS, fetch_url
 
 MODEL = "claude-opus-5-5"
-MAX_STEPS = 6  # 最多和模型来回 6 轮，防止死循环、控制花费
+MAX_STEPS = 6  # at most 6 round trips with the model: prevents loops and caps the cost
 
 TOOLS = [
     {
@@ -30,23 +30,29 @@ Emit = Callable[[dict], Awaitable[None]]
 
 
 async def run_agent(prompt: str, client, emit: Emit, fetch=fetch_url) -> dict:
-    """跑完整个任务。每一步都调用 emit(event)，由调用方推给 WebSocket。"""
+    """Run the whole task. Every step calls emit(event), which pushes it to the WebSocket."""
     messages: list[dict] = [{"role": "user", "content": prompt}]
-    fetched: dict[str, str] = {}  # 同一任务里同一个 URL 只抓一次（省 HTTP 也省 token）
+    fetched: dict[str, str] = {}  # fetch each URL only once per task (saves HTTP and tokens)
     total_in = total_out = 0
     for step in range(1, MAX_STEPS + 1):
-        await emit({"type": "step", "step": step, "message": f"第 {step} 轮：请 Claude 思考下一步"})
+        await emit(
+            {
+                "type": "step",
+                "step": step,
+                "message": f"Round {step}: asking Claude for the next step",
+            }
+        )
         response = await client.beta.messages.create(
             model=MODEL,
-            max_tokens=1500,  # 总结类回答不需要 4000；输出 token 最贵
+            max_tokens=1500,  # a summary does not need 4000; output tokens are the expensive ones
             system=SYSTEM,
             tools=TOOLS,
             messages=messages,
-            output_config={"effort": "low"},  # 练习用低 effort，省 token
+            output_config={"effort": "low"},  # low effort for practice: saves tokens
             betas=["server-side-fallback-2026-07-01"],
-            fallbacks="default",  # 模型拒答时由服务器自动换备用模型重试
+            fallbacks="default",  # if the model refuses, the server retries with a fallback model
         )
-        # 记录这一步的 token 用量（积分透明）
+        # Record token usage for this step (cost transparency)
         total_in += response.usage.input_tokens
         total_out += response.usage.output_tokens
         await emit(
@@ -58,15 +64,15 @@ async def run_agent(prompt: str, client, emit: Emit, fetch=fetch_url) -> dict:
             }
         )
         if response.stop_reason == "refusal":
-            raise RuntimeError("Claude 拒绝了这个请求")
+            raise RuntimeError("Claude refused this request")
         if response.stop_reason == "max_tokens":
-            # 不静默返回半截结果
-            raise RuntimeError("回答超过 max_tokens 上限被截断，已停止")
+            # never silently return a half-finished answer
+            raise RuntimeError("Answer was truncated at the max_tokens limit, stopping")
         if response.stop_reason != "tool_use":
-            # end_turn：任务结束，取出文字结果
+            # end_turn: the task is done, collect the text
             text = "".join(b.text for b in response.content if b.type == "text")
             return {"result": text, "input_tokens": total_in, "output_tokens": total_out}
-        # 模型要求调用工具：执行工具，把结果交回模型
+        # The model wants to call a tool: run it and send the result back
         messages.append({"role": "assistant", "content": response.content})
         tool_results: list[dict] = []
         for block in response.content:
@@ -74,20 +80,22 @@ async def run_agent(prompt: str, client, emit: Emit, fetch=fetch_url) -> dict:
                 continue
             url = block.input.get("url", "")
             if url in fetched:
-                await emit({"type": "step", "step": step, "message": f"复用已抓取的 {url}"})
+                await emit(
+                    {"type": "step", "step": step, "message": f"Reusing cached fetch for {url}"}
+                )
                 tool_results.append(
                     {"type": "tool_result", "tool_use_id": block.id, "content": fetched[url]}
                 )
                 continue
-            await emit({"type": "step", "step": step, "message": f"正在打开 {url}"})
+            await emit({"type": "step", "step": step, "message": f"Fetching {url}"})
             try:
                 content = await fetch(url)
                 fetched[url] = content
                 tool_results.append(
                     {"type": "tool_result", "tool_use_id": block.id, "content": content}
                 )
-            except Exception as exc:  # 工具失败不让整个任务崩溃，把错误告诉模型
-                await emit({"type": "step", "step": step, "message": f"打开失败：{exc}"})
+            except Exception as exc:  # a failing tool must not crash the task; tell the model
+                await emit({"type": "step", "step": step, "message": f"Fetch failed: {exc}"})
                 tool_results.append(
                     {
                         "type": "tool_result",
@@ -97,4 +105,4 @@ async def run_agent(prompt: str, client, emit: Emit, fetch=fetch_url) -> dict:
                     }
                 )
         messages.append({"role": "user", "content": tool_results})
-    raise RuntimeError(f"超过 {MAX_STEPS} 轮仍未完成，已停止")
+    raise RuntimeError(f"Still not finished after {MAX_STEPS} steps, stopping")

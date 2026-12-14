@@ -1,17 +1,18 @@
-"""可选的手动冒烟测试：真的调用一次 Claude，验证 key 能用（会花几美分）。
+"""Optional manual smoke test: makes one real Claude call to verify the key works
+(costs a few cents).
 
-本地：先在仓库根目录的 .env 里填好 ANTHROPIC_API_KEY，然后
+Local: fill ANTHROPIC_API_KEY in the .env at the repository root, then
     cd backend && source .venv/bin/activate && python scripts/claude_smoke.py
 
-GitHub Actions：手动触发 "Claude live smoke test" workflow（不会随 push 自动跑），
-那里 key 来自 Repository secret，由 workflow 以同名环境变量注入。
+GitHub Actions: trigger the "Claude live smoke test" workflow manually (it never runs on
+push). There the key comes from a repository secret, injected as an env var of the same name.
 """
 
 import asyncio
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # 让 import app.* 能用
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # make `import app.*` work
 
 import anthropic  # noqa: E402
 
@@ -23,8 +24,8 @@ async def main() -> int:
     key = config.anthropic_api_key()
     if not key:
         print(
-            "ANTHROPIC_API_KEY 没设置：本地请填仓库根目录的 .env；"
-            "GitHub Actions 请设置 Repository secret ANTHROPIC_API_KEY",
+            "ANTHROPIC_API_KEY is not set: add it to the .env at the repo root locally, or set "
+            "the ANTHROPIC_API_KEY repository secret for GitHub Actions",
             file=sys.stderr,
         )
         return 1
@@ -33,7 +34,7 @@ async def main() -> int:
         print(f"[{event['type']}] {event.get('message', '')}".strip())
 
     out = await run_agent(
-        "请只回复一个词：pong",
+        "Reply with the single word: pong",
         anthropic.AsyncAnthropic(api_key=key),
         emit,
     )

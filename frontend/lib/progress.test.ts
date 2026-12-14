@@ -6,10 +6,10 @@ describe("applyEvent", () => {
     const s = applyEvent(initialState, {
       type: "step",
       step: 1,
-      message: "正在打开 https://a.com",
+      message: "Fetching https://a.com",
     });
     expect(s.status).toBe("running");
-    expect(s.logs).toEqual(["正在打开 https://a.com"]);
+    expect(s.logs).toEqual(["Fetching https://a.com"]);
   });
 
   it("sums tokens across steps", () => {
@@ -45,10 +45,10 @@ describe("reconnect catch-up", () => {
   });
 
   it("ignores events it has already seen", () => {
-    let s = applyEvent(initialState, { type: "step", seq: 1, step: 1, message: "第 1 个网站" });
-    s = applyEvent(s, { type: "step", seq: 1, step: 1, message: "第 1 个网站" }); // 重复
-    s = applyEvent(s, { type: "step", seq: 2, step: 2, message: "第 2 个网站" });
-    expect(s.logs).toEqual(["第 1 个网站", "第 2 个网站"]);
+    let s = applyEvent(initialState, { type: "step", seq: 1, step: 1, message: "Page 1" });
+    s = applyEvent(s, { type: "step", seq: 1, step: 1, message: "Page 1" }); // duplicate
+    s = applyEvent(s, { type: "step", seq: 2, step: 2, message: "Page 2" });
+    expect(s.logs).toEqual(["Page 1", "Page 2"]);
     expect(s.lastSeq).toBe(2);
   });
 });

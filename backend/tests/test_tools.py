@@ -1,4 +1,4 @@
-"""fetch_url 的安全与文本清洗（全部离线，不真的联网）。"""
+"""fetch_url safety and text cleanup (fully offline, no real network calls)."""
 
 import asyncio
 import socket
@@ -36,16 +36,16 @@ def test_rejects_loopback_and_private_targets():
         "http://10.0.0.5/",
         "http://169.254.169.254/latest/meta-data/",
     ):
-        with pytest.raises(ValueError, match="内网|本机"):
+        with pytest.raises(ValueError, match="private or loopback"):
             asyncio.run(fetch_url(url))
 
 
 def test_rejects_public_name_that_resolves_to_private_ip(monkeypatch):
-    # 模拟 DNS 把 evil.example 解析到内网地址 10.0.0.1
+    # simulate DNS resolving evil.example to the internal address 10.0.0.1
     monkeypatch.setattr(
         socket,
         "getaddrinfo",
         lambda *a, **k: [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("10.0.0.1", 80))],
     )
-    with pytest.raises(ValueError, match="内网|本机"):
+    with pytest.raises(ValueError, match="private or loopback"):
         asyncio.run(fetch_url("http://evil.example/"))

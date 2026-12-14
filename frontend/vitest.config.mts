@@ -3,7 +3,7 @@ import { defineConfig } from "vitest/config";
 
 export default defineConfig({
   resolve: {
-    // 让测试也认识 "@/lib/..." 这种路径
+    // so tests understand "@/" path aliases too
     alias: { "@": fileURLToPath(new URL("./", import.meta.url)) },
   },
 });

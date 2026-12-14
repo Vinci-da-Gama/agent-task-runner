@@ -1,7 +1,7 @@
-# 本地提交前自动跑的检查（可选但推荐）：
+# Optional (recommended) checks that run automatically before each local commit:
 #   cd backend && source .venv/bin/activate && pip install pre-commit
 #   cd .. && pre-commit install
-#   pre-commit run -a        # 手动跑一遍全部
+#   pre-commit run -a        # run every hook once by hand
 repos:
   - repo: https://github.com/pre-commit/pre-commit-hooks
     rev: v6.0.0

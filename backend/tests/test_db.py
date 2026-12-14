@@ -1,4 +1,4 @@
-"""db.py 的查询构造：列表只选需要的列并分页（用假的 supabase client，不联网）。"""
+"""db.py query construction: list selects only list columns and paginates (fake client, offline)."""
 
 from types import SimpleNamespace as NS
 
@@ -91,7 +91,7 @@ def test_without_supabase_everything_is_a_noop(monkeypatch):
     assert db.get_db() is None
     assert db.list_tasks() == []
     assert db.list_events("x") == []
-    db.save_task({"id": "1"})  # 不抛异常
+    db.save_task({"id": "1"})  # must not raise
     db.save_event("x", 1, {})
 
 

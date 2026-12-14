@@ -15,18 +15,19 @@ from app.runs import RUNS, start_run
 app = FastAPI(title="Agent Task Runner")
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=config.allowed_origins(),  # 根目录 .env 的 ALLOWED_ORIGINS，默认 http://localhost:3000
+    allow_origins=config.allowed_origins(),  # ALLOWED_ORIGINS from the root .env, default :3000
     allow_methods=["*"],
     allow_headers=["*"],
 )
 
 
 def get_claude():
-    # key 只从 app.config 拿（根目录 .env，CI 里是 secrets 注入的同名环境变量）
+    # the key comes only from app.config (root .env, or env vars injected by CI secrets)
     key = config.anthropic_api_key()
     if not key:
         raise RuntimeError(
-            "缺少 ANTHROPIC_API_KEY：请在仓库根目录的 .env 里填写（参考 .env.example）"
+            "Missing ANTHROPIC_API_KEY: add it to the .env file at the repository root "
+            "(see .env.example)"
         )
     return anthropic.AsyncAnthropic(api_key=key)
 
@@ -46,14 +47,16 @@ def tasks(
 
 @app.websocket("/ws")
 async def ws_task(ws: WebSocket):
-    """两种用法：
-    新任务：{"prompt": "..."}
-    重连补齐：{"task_id": "...", "last_seq": 3} -> 补发 seq > 3 的事件，再继续推新的"""
+    """Two modes:
+    new task:  {"prompt": "..."}
+    reconnect: {"task_id": "...", "last_seq": 3} -> replay events with seq > 3, then keep streaming"""
     await ws.accept()
     try:
         data = await ws.receive_json()
         if not isinstance(data, dict):
-            await ws.send_json({"type": "error", "message": "参数不合法：需要 JSON 对象"})
+            await ws.send_json(
+                {"type": "error", "message": "Invalid payload: expected a JSON object"}
+            )
             return
         try:
             if data.get("task_id"):
@@ -62,7 +65,7 @@ async def ws_task(ws: WebSocket):
                 req = StartTask.model_validate(data)
         except ValidationError as exc:
             await ws.send_json(
-                {"type": "error", "message": f"参数不合法：{exc.errors()[0]['msg']}"}
+                {"type": "error", "message": f"Invalid payload: {exc.errors()[0]['msg']}"}
             )
             return
 
@@ -70,44 +73,45 @@ async def ws_task(ws: WebSocket):
             last_seq = req.last_seq
             run = RUNS.get(req.task_id)
             if run is None:
-                # 服务器重启过（或内存里的任务已过期清理）：从 Supabase 补发
+                # server restarted (or the run was pruned from memory): replay from Supabase
                 events = await asyncio.to_thread(db.list_events, req.task_id, last_seq)
                 for e in events:
                     await ws.send_json(e)
                 if not events:
-                    await ws.send_json({"type": "error", "message": "找不到这个任务"})
+                    await ws.send_json({"type": "error", "message": "Task not found"})
                 return
         else:
             last_seq = 0
             try:
                 client = get_claude()
             except RuntimeError as exc:
-                # 没有 key 时给页面一个看得懂的错误，而不是直接断开连接
+                # no key: give the page a readable error instead of dropping the connection
                 await ws.send_json({"type": "error", "message": str(exc)})
                 return
             run = start_run(req.prompt, client, run_agent)
             await ws.send_json({"type": "started", "task_id": run.task_id})
-        # 先记下任务是否已结束，再订阅（中间没有 await，不会漏事件）
+        # note whether the task already finished, then subscribe (no await in between,
+        # so no event can be missed)
         already_finished = run.finished
         queue: asyncio.Queue = asyncio.Queue()
         if not already_finished:
             run.listeners.add(queue)
         try:
-            # 1) 补发错过的事件
+            # 1) replay the events that were missed
             for e in list(run.events):
                 if e["seq"] > last_seq:
                     await ws.send_json(e)
                     last_seq = e["seq"]
-            # 2) 继续实时推送，直到任务结束
+            # 2) keep streaming live until the task finishes
             if not already_finished:
                 while (e := await queue.get()) is not None:
-                    if e["seq"] > last_seq:  # 去重：补发过的不再发
+                    if e["seq"] > last_seq:  # dedupe: never send an event twice
                         await ws.send_json(e)
                         last_seq = e["seq"]
         finally:
             run.listeners.discard(queue)
     except WebSocketDisconnect:
-        pass  # 页面关了或刷新了：任务在后台继续跑，重连时补齐
+        pass  # page closed or refreshed: the task keeps running in the background
     finally:
         with contextlib.suppress(RuntimeError):
             await ws.close()

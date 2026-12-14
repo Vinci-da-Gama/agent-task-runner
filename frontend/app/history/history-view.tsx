@@ -1,4 +1,4 @@
-// 历史页的纯展示组件（不请求数据，方便单测和无障碍检查）。
+// Presentational pieces of the history page (no data fetching, easy to test and a11y-check).
 import Link from "next/link";
 import { ReactNode, Suspense } from "react";
 import { focusRing } from "@/lib/ui";
@@ -13,7 +13,7 @@ export type Task = {
 };
 
 export function TaskList({ tasks }: { tasks: Task[] }) {
-  if (tasks.length === 0) return <p>还没有任务（或没配置 Supabase）。</p>;
+  if (tasks.length === 0) return <p>No tasks yet (or Supabase is not configured).</p>;
   return (
     <ul className="space-y-2">
       {tasks.map((t) => (
@@ -31,11 +31,11 @@ export function TaskList({ tasks }: { tasks: Task[] }) {
 export function HistoryLayout({ children }: { children: ReactNode }) {
   return (
     <main className="mx-auto max-w-2xl p-8 space-y-3">
-      <h1 className="text-2xl font-bold">历史任务</h1>
-      {/* 加载中的提示会被读屏软件朗读（WCAG 4.1.3 状态消息） */}
-      <Suspense fallback={<p role="status">加载中…</p>}>{children}</Suspense>
+      <h1 className="text-2xl font-bold">Task history</h1>
+      {/* The loading hint is read out by screen readers (WCAG 4.1.3 Status Messages) */}
+      <Suspense fallback={<p role="status">Loading…</p>}>{children}</Suspense>
       <Link className={`inline-block py-2 underline text-sm ${focusRing}`} href="/">
-        ← 返回
+        ← Back
       </Link>
     </main>
   );
