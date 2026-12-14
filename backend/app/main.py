@@ -1,14 +1,10 @@
-from dotenv import load_dotenv
-
-load_dotenv()
-
 import asyncio
 
 import anthropic
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 
-from app import db
+from app import config, db
 from app.agent import run_agent
 from app.runs import RUNS, start_run
 
@@ -22,7 +18,11 @@ app.add_middleware(
 
 
 def get_claude():
-    return anthropic.AsyncAnthropic()  # 读取环境变量 ANTHROPIC_API_KEY
+    # key 只从 app.config 拿（根目录 .env，CI 里是 secrets 注入的同名环境变量）
+    key = config.anthropic_api_key()
+    if not key:
+        raise RuntimeError("缺少 ANTHROPIC_API_KEY：请在仓库根目录的 .env 里填写（参考 .env.example）")
+    return anthropic.AsyncAnthropic(api_key=key)
 
 
 @app.get("/health")
@@ -59,7 +59,13 @@ async def ws_task(ws: WebSocket):
             if not prompt:
                 await ws.send_json({"type": "error", "message": "prompt 不能为空"})
                 return
-            run = start_run(prompt, get_claude(), run_agent)
+            try:
+                client = get_claude()
+            except RuntimeError as exc:
+                # 没有 key 时给页面一个看得懂的错误，而不是直接断开连接
+                await ws.send_json({"type": "error", "message": str(exc)})
+                return
+            run = start_run(prompt, client, run_agent)
             await ws.send_json({"type": "started", "task_id": run.task_id})
         # 先记下任务是否已结束，再订阅（中间没有 await，不会漏事件）
         already_finished = run.finished

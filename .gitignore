@@ -1,5 +1,7 @@
+# 唯一的密钥文件：永远不要提交（模板是 .env.example）
 .env
 .env.local
+!.env.example
 **/.venv/
 __pycache__/
 .pytest_cache/

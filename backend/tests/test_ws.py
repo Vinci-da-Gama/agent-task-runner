@@ -33,6 +33,17 @@ def test_empty_prompt_returns_error():
         assert ws.receive_json()["type"] == "error"
 
 
+def test_missing_api_key_returns_clear_error(monkeypatch):
+    """没填 ANTHROPIC_API_KEY（根目录 .env 和 CI secrets 都没有）时，
+    页面应该看到看得懂的提示，而不是连接直接断掉。"""
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "")
+    with TestClient(main.app).websocket_connect("/ws") as ws:
+        ws.send_json({"prompt": "hi"})
+        msg = ws.receive_json()
+        assert msg["type"] == "error"
+        assert "ANTHROPIC_API_KEY" in msg["message"]
+
+
 def test_reconnect_replays_missed_events(monkeypatch):
     """模拟刷新：第 1 个连接收到 seq 1 后断开；任务继续跑；
     第 2 个连接带 last_seq=1，应该补到 seq 2、3、4，不重复 seq 1。"""
