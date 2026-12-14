@@ -2,6 +2,9 @@
 
 import asyncio
 
+import pytest
+from pydantic import ValidationError
+
 from app import db, runs
 
 
@@ -81,3 +84,17 @@ def test_db_failure_does_not_fail_the_task(monkeypatch):
     assert run.finished
     assert [e["type"] for e in run.events] == ["step", "done"]
     assert run.events[-1]["result"] == "ok"
+
+
+def test_emit_validates_event_shape(monkeypatch):
+    monkeypatch.setattr(db, "save_event", lambda *a: None)
+    run = runs.Run("p")
+
+    asyncio.run(run.emit({"type": "step", "step": 1, "message": "x"}))
+    assert run.events == [{"type": "step", "step": 1, "message": "x", "seq": 1}]
+
+    with pytest.raises(ValidationError):
+        asyncio.run(run.emit({"type": "nonsense", "foo": 1}))
+    with pytest.raises(ValidationError):
+        asyncio.run(run.emit({"type": "step", "step": 1}))  # 少了 message
+    assert len(run.events) == 1  # 校验失败不会污染已记录的事件
