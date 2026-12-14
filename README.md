@@ -76,8 +76,20 @@ admins can bypass (the owner can still force-push).
 ```bash
 cd backend && python -m pytest -q
 cd frontend && npm test   # includes the axe-core accessibility test
-cd frontend && npm run lint && npm run build
 ```
+
+## Dev checks
+
+| 🔧 command | what it checks |
+|---|---|
+| `cd backend && ruff check . && ruff format --check .` | Python lint + format |
+| `cd backend && mypy app` | Python types |
+| `cd frontend && npm run format:check` | Prettier |
+| `cd frontend && npm run typecheck` | TypeScript types (`tsc --noEmit`) |
+| `cd frontend && npm run lint && npm run build` | ESLint + production build |
+
+All of the above run in CI. Optional local pre-commit hooks: `pip install pre-commit && pre-commit install`.
+Dependabot checks pip / npm / GitHub Actions weekly (`.github/dependabot.yml`).
 
 ## Not done yet (known limits)
 

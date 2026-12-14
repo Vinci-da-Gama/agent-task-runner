@@ -1,4 +1,5 @@
 """请求 / 响应的 pydantic 模型：显式、严格的类型校验。"""
+
 from typing import Literal
 
 from pydantic import BaseModel, Field, field_validator
