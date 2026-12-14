@@ -2,7 +2,7 @@
 
 from collections.abc import Awaitable, Callable
 
-from app.tools import fetch_url
+from app.tools import MAX_CHARS, fetch_url
 
 MODEL = "claude-opus-5-5"
 MAX_STEPS = 6  # 最多和模型来回 6 轮，防止死循环、控制花费
@@ -10,7 +10,7 @@ MAX_STEPS = 6  # 最多和模型来回 6 轮，防止死循环、控制花费
 TOOLS = [
     {
         "name": "fetch_url",
-        "description": "Download a web page and return its visible text (first 4000 characters).",
+        "description": f"Download a web page and return its visible text (first {MAX_CHARS} characters).",
         "input_schema": {
             "type": "object",
             "properties": {"url": {"type": "string", "description": "Full http(s) URL"}},
@@ -23,8 +23,7 @@ TOOLS = [
 
 SYSTEM = (
     "You are a research helper. Use fetch_url to read each URL the user gives, "
-    "one at a time, then write a short summary in the user's language. "
-    "Keep the final answer under about 150 words unless the user asks for more."
+    "one at a time, then write a short summary in the user's language."
 )
 
 Emit = Callable[[dict], Awaitable[None]]
