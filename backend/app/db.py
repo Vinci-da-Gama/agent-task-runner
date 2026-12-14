@@ -28,3 +28,24 @@ def list_tasks(limit: int = 20) -> list[dict]:
         return []
     res = db.table("tasks").select("*").order("created_at", desc=True).limit(limit).execute()
     return res.data
+
+
+def save_event(task_id: str, seq: int, event: dict) -> None:
+    db = get_db()
+    if db:
+        db.table("task_events").insert({"task_id": task_id, "seq": seq, "event": event}).execute()
+
+
+def list_events(task_id: str, after_seq: int = 0) -> list[dict]:
+    db = get_db()
+    if not db:
+        return []
+    res = (
+        db.table("task_events")
+        .select("event")
+        .eq("task_id", task_id)
+        .gt("seq", after_seq)
+        .order("seq")
+        .execute()
+    )
+    return [row["event"] for row in res.data]

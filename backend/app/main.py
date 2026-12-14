@@ -2,12 +2,15 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
+import asyncio
+
 import anthropic
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 
 from app import db
 from app.agent import run_agent
+from app.runs import RUNS, start_run
 
 app = FastAPI(title="Agent Task Runner")
 app.add_middleware(
@@ -34,30 +37,51 @@ def tasks():
 
 @app.websocket("/ws")
 async def ws_task(ws: WebSocket):
+    """两种用法：
+    新任务：{"prompt": "..."}
+    重连补齐：{"task_id": "...", "last_seq": 3} -> 补发 seq > 3 的事件，再继续推新的"""
     await ws.accept()
     try:
-        data = await ws.receive_json()  # {"prompt": "..."}
-        prompt = (data.get("prompt") or "").strip()
-        if not prompt:
-            await ws.send_json({"type": "error", "message": "prompt 不能为空"})
-            return
-        steps: list[dict] = []
-
-        async def emit(event: dict):
-            steps.append(event)
-            await ws.send_json(event)
-
+        data = await ws.receive_json()
+        last_seq = int(data.get("last_seq") or 0)
+        if data.get("task_id"):
+            run = RUNS.get(data["task_id"])
+            if run is None:
+                # 服务器重启过，内存里没有了：从 Supabase 补发
+                events = await asyncio.to_thread(db.list_events, data["task_id"], last_seq)
+                for e in events:
+                    await ws.send_json(e)
+                if not events:
+                    await ws.send_json({"type": "error", "message": "找不到这个任务"})
+                return
+        else:
+            prompt = (data.get("prompt") or "").strip()
+            if not prompt:
+                await ws.send_json({"type": "error", "message": "prompt 不能为空"})
+                return
+            run = start_run(prompt, get_claude(), run_agent)
+            await ws.send_json({"type": "started", "task_id": run.task_id})
+        # 先记下任务是否已结束，再订阅（中间没有 await，不会漏事件）
+        already_finished = run.finished
+        queue: asyncio.Queue = asyncio.Queue()
+        if not already_finished:
+            run.listeners.add(queue)
         try:
-            out = await run_agent(prompt, get_claude(), emit)
-            status = "done"
-            await ws.send_json({"type": "done", **out})
-        except Exception as exc:
-            out = {"result": str(exc), "input_tokens": 0, "output_tokens": 0}
-            status = "failed"
-            await ws.send_json({"type": "error", "message": str(exc)})
-        db.save_task({"prompt": prompt, "status": status, "steps": steps, **out})
+            # 1) 补发错过的事件
+            for e in list(run.events):
+                if e["seq"] > last_seq:
+                    await ws.send_json(e)
+                    last_seq = e["seq"]
+            # 2) 继续实时推送，直到任务结束
+            if not already_finished:
+                while (e := await queue.get()) is not None:
+                    if e["seq"] > last_seq:  # 去重：补发过的不再发
+                        await ws.send_json(e)
+                        last_seq = e["seq"]
+        finally:
+            run.listeners.discard(queue)
     except WebSocketDisconnect:
-        pass  # 用户关掉页面：本练习不做断线补齐
+        pass  # 页面关了或刷新了：任务在后台继续跑，重连时补齐
     finally:
         try:
             await ws.close()

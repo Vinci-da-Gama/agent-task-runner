@@ -1,10 +1,11 @@
 "use client";
 
 import Link from "next/link";
-import { useReducer, useState } from "react";
+import { useEffect, useReducer, useRef, useState } from "react";
 import { AgentEvent, applyEvent, estimateCostUSD, initialState } from "@/lib/progress";
 
 const WS_URL = process.env.NEXT_PUBLIC_WS_URL ?? "ws://localhost:8000/ws";
+const SAVED_TASK = "agent-task-id"; // 浏览器 localStorage 里的键名
 
 // 键盘聚焦时显示清楚的蓝色外框（WCAG 2.4.7 焦点可见）
 const focusRing =
@@ -22,12 +23,48 @@ export default function Home() {
     initialState,
   );
 
+  // ref 保存最新值，给 WebSocket 的回调用（回调里读不到最新的 state）
+  const lastSeq = useRef(0);
+  const finished = useRef(false);
+  const retries = useRef(0);
+
+  function connect(payload: { prompt: string } | { task_id: string; last_seq: number }) {
+    const ws = new WebSocket(WS_URL);
+    ws.onopen = () => ws.send(JSON.stringify(payload));
+    ws.onmessage = (msg) => {
+      const e = JSON.parse(msg.data) as AgentEvent;
+      retries.current = 0;
+      if (e.type === "started") localStorage.setItem(SAVED_TASK, e.task_id);
+      if (e.type !== "started" && e.seq) lastSeq.current = Math.max(lastSeq.current, e.seq);
+      if (e.type === "done" || e.type === "error") {
+        finished.current = true;
+        localStorage.removeItem(SAVED_TASK);
+      }
+      dispatch(e);
+    };
+    ws.onclose = () => {
+      // 网络断了但任务没完：2 秒后带 last_seq 重连，只补缺少的事件（最多试 5 次）
+      const taskId = localStorage.getItem(SAVED_TASK);
+      if (!finished.current && taskId && retries.current < 5) {
+        retries.current += 1;
+        setTimeout(() => connect({ task_id: taskId, last_seq: lastSeq.current }), 2000);
+      }
+    };
+  }
+
+  // 页面打开（或刷新）时：如果有没跑完的任务，从第 0 条开始补，重建整页进度
+  useEffect(() => {
+    const taskId = localStorage.getItem(SAVED_TASK);
+    if (taskId) connect({ task_id: taskId, last_seq: 0 });
+    // 只在页面第一次打开时运行一次，所以依赖数组是空的
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   function start() {
     dispatch("reset");
-    const ws = new WebSocket(WS_URL);
-    ws.onopen = () => ws.send(JSON.stringify({ prompt }));
-    ws.onmessage = (msg) => dispatch(JSON.parse(msg.data) as AgentEvent);
-    ws.onerror = () => dispatch({ type: "error", message: "连接后端失败，后端启动了吗？" });
+    lastSeq.current = 0;
+    finished.current = false;
+    connect({ prompt });
   }
 
   const running = state.status === "running";
