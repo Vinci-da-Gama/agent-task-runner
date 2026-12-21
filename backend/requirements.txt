@@ -6,5 +6,5 @@ httpx
 beautifulsoup4
 python-dotenv
 pytest
-ruff>=0.17.7
+ruff>=0.17.8
 mypy>=2.4.1
